@@ -4,7 +4,8 @@
     "value": "movienation",
     "version": "1.0.0",
     "icon": "https://movienation.mom/templates/MoviesNation/images/wp_source/apple-touch-icon-54fcb9e553.png",
-    "type": "global",
+    "type": "India",
+    "description": "Hindi, English & South Indian Dual-Audio movies and web series (R2 Direct, 10Gbps, GDFlix)",
     "hasSettings": true,
     "disabled": false
   },
@@ -13,7 +14,18 @@
     "value": "multimovies",
     "version": "1.0.0",
     "icon": "https://m1.multimovies.bar/assets/img/brand/logo-20261218-043311-0e38c2.webp",
+    "type": "India",
+    "description": "Hindi, English, Tamil, Telugu & Japanese Multi-Audio movies, web series & anime with subtitles",
+    "hasSettings": true,
+    "disabled": false
+  },
+  {
+    "display_name": "AniPM",
+    "value": "anipm",
+    "version": "1.0.0",
+    "icon": "https://anipm.pk/favicon.ico?v=20260923b",
     "type": "global",
+    "description": "Japanese (Sub) & English (Dub) anime with multi-language VTT subtitles and intro/outro skip (No Hindi audio)",
     "hasSettings": true,
     "disabled": false
   }
