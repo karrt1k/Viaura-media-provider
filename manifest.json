@@ -1,0 +1,20 @@
+[
+  {
+    "display_name": "MovieNation",
+    "value": "movienation",
+    "version": "1.0.0",
+    "icon": "https://movienation.mom/templates/MoviesNation/images/wp_source/apple-touch-icon-54fcb9e553.png",
+    "type": "global",
+    "hasSettings": true,
+    "disabled": false
+  },
+  {
+    "display_name": "MultiMovies",
+    "value": "multimovies",
+    "version": "1.0.0",
+    "icon": "https://m1.multimovies.bar/assets/img/brand/logo-20261218-043311-0e38c2.webp",
+    "type": "global",
+    "hasSettings": true,
+    "disabled": false
+  }
+]

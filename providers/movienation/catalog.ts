@@ -1,0 +1,33 @@
+export const catalog = [
+  { title: "Latest Releases", filter: "/" },
+  { title: "Bollywood", filter: "/bollywood-movies/" },
+  { title: "South Hindi Dubbed", filter: "/south-hindi-dubbed/" },
+  { title: "Hindi", filter: "/?s=hindi" },
+  { title: "Netflix", filter: "/netflix/" },
+  { title: "Amazon Prime", filter: "/amazon-prime-video/" },
+  { title: "JioHotstar", filter: "/?s=Hotstar" },
+  { title: "Disney+", filter: "/disney-hotstar/" },
+  { title: "SonyLIV", filter: "/sonyliv/" },
+  { title: "ZEE5", filter: "/zee5/" },
+  { title: "miniTV", filter: "/amazon-minitv/" },
+  { title: "Tamil", filter: "/tamil/" },
+  { title: "Telugu", filter: "/telugu-movies/" },
+  { title: "Punjabi", filter: "/punjabi/" },
+  { title: "Malayalam", filter: "/malayalam/" },
+  { title: "Bengali", filter: "/bengali/" },
+];
+
+export const genres = [
+  { title: "Action", filter: "/action/" },
+  { title: "Adventure", filter: "/adventure/" },
+  { title: "Animation", filter: "/animation-movies/" },
+  { title: "Biography", filter: "/biography/" },
+  { title: "Comedy", filter: "/comedy/" },
+  { title: "Crime", filter: "/crime/" },
+  { title: "Documentary", filter: "/documentary/" },
+  { title: "Drama", filter: "/drama/" },
+  { title: "Family", filter: "/family/" },
+  { title: "Fantasy", filter: "/fantasy/" },
+  { title: "History", filter: "/history/" },
+  { title: "Horror", filter: "/horror/" },
+];
