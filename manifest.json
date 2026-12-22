@@ -23,7 +23,7 @@
     "display_name": "AniPM",
     "value": "anipm",
     "version": "1.0.0",
-    "icon": "https://anipm.pk/favicon.ico?v=20260923b",
+    "icon": "https://raw.githubusercontent.com/karrt1k/Viaura-media-provider/main/assets/anipm-icon.png",
     "type": "global",
     "description": "Japanese (Sub) & English (Dub) anime with multi-language VTT subtitles and intro/outro skip (No Hindi audio)",
     "hasSettings": true,

@@ -54,11 +54,11 @@ async function resolveBetaFolder(
   title: string,
   providerContext: ProviderContext,
   signal?: AbortSignal,
-): Promise<string> {
+): Promise<{ folder: string; foundInLibrary: boolean }> {
   const { axios, commonHeaders, kvStore } = providerContext;
   const cacheKey = `anipm_folder_${anilistId}`;
   const cached = await getSetting<string>(providerContext, cacheKey, "");
-  if (cached) return cached;
+  if (cached) return { folder: cached, foundInLibrary: true };
 
   try {
     const res = await axios.get<string>(`${BETA_ORIGIN}/library.json`, {
@@ -76,13 +76,13 @@ async function resolveBetaFolder(
     const m = raw.match(re);
     if (m?.[1]) {
       if (kvStore) kvStore.set(cacheKey, m[1]).catch(() => {});
-      return m[1];
+      return { folder: m[1], foundInLibrary: true };
     }
   } catch {
     // Fall back to slugified folder pattern
   }
   const slug = slugifyTitle(title || "anime");
-  return `${anilistId}-${slug}-v2`;
+  return { folder: `${anilistId}-${slug}-v2`, foundInLibrary: false };
 }
 
 async function unwrapHlsSubtitles(
@@ -303,56 +303,60 @@ export const getStream = async function ({
     betaMeta?.available &&
     (!Array.isArray(betaMeta.episodes) || betaMeta.episodes.includes(ep));
 
-  if (anilistId && betaHasEp) {
-    const folder = await resolveBetaFolder(
+  if (anilistId) {
+    const { folder, foundInLibrary } = await resolveBetaFolder(
       anilistId,
       ref.title || "",
       providerContext,
       signal,
     );
-    const betaOrigin = (betaMeta?.origin || BETA_ORIGIN).replace(/\/+$/, "");
-    const hlsUrl = `${betaOrigin}/hls/${folder}/E${padEp(ep)}/master.m3u8`;
-    const watchPath = betaMeta?.path || `/watch/${slugifyTitle(ref.title || "anime")}-${anilistId}`;
-    const watchUrl = `${betaOrigin}${watchPath}/${ep}`;
+    if (foundInLibrary || betaHasEp) {
+      const betaOrigin = (betaMeta?.origin || BETA_ORIGIN).replace(/\/+$/, "");
+      const hlsUrl = `${betaOrigin}/hls/${folder}/E${padEp(ep)}/master.m3u8`;
+      const watchPath =
+        betaMeta?.path ||
+        `/watch/${slugifyTitle(ref.title || "anime")}-${anilistId}`;
+      const watchUrl = `${betaOrigin}${watchPath}/${ep}`;
 
-    const hlsResult = await fetchBetaHlsWithWaf(
-      hlsUrl,
-      watchUrl,
-      providerContext,
-      signal,
-    );
+      const hlsResult = await fetchBetaHlsWithWaf(
+        hlsUrl,
+        watchUrl,
+        providerContext,
+        signal,
+      );
 
-    if (hlsResult) {
-      const parsed = parseMasterPlaylist(hlsResult.text, hlsUrl, durSec);
-      const size = parsed.estimatedSize || rungEstimatedSize;
-      const tags = [...parsed.audioLanguages];
-      if (parsed.audioLanguages.length > 1) tags.unshift("Multi-Audio");
-      const subtitles = autoSubtitles
-        ? await unwrapHlsSubtitles(
-            parsed.subtitles,
-            hlsResult.headers,
-            providerContext,
-            signal,
-          )
-        : [];
-      streams.push({
-        server: buildServerTitle(
-          "Beta CNO",
-          parsed.audioLanguages,
-          parsed.topQuality,
-          size,
-          isDownload,
-        ),
-        link: hlsUrl,
-        type: "m3u8",
-        quality:
-          preferredQuality !== "auto" ? preferredQuality : parsed.topQuality,
-        tag: size || undefined,
-        tags: tags.length > 0 ? tags : undefined,
-        subtitles: subtitles.length > 0 ? subtitles : undefined,
-        headers: hlsResult.headers,
-        skip: skips.length > 0 ? skips : undefined,
-      });
+      if (hlsResult) {
+        const parsed = parseMasterPlaylist(hlsResult.text, hlsUrl, durSec);
+        const size = parsed.estimatedSize || rungEstimatedSize;
+        const tags = [...parsed.audioLanguages];
+        if (parsed.audioLanguages.length > 1) tags.unshift("Multi-Audio");
+        const subtitles = autoSubtitles
+          ? await unwrapHlsSubtitles(
+              parsed.subtitles,
+              hlsResult.headers,
+              providerContext,
+              signal,
+            )
+          : [];
+        streams.push({
+          server: buildServerTitle(
+            "Beta CNO",
+            parsed.audioLanguages,
+            parsed.topQuality,
+            size,
+            isDownload,
+          ),
+          link: hlsUrl,
+          type: "m3u8",
+          quality:
+            preferredQuality !== "auto" ? preferredQuality : parsed.topQuality,
+          tag: size || undefined,
+          tags: tags.length > 0 ? tags : undefined,
+          subtitles: subtitles.length > 0 ? subtitles : undefined,
+          headers: hlsResult.headers,
+          skip: skips.length > 0 ? skips : undefined,
+        });
+      }
     }
   }
 

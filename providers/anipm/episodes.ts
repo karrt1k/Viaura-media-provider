@@ -53,12 +53,18 @@ export const getEpisodes = async function ({
   const ref = decodeRef(url);
   if (!ref || !ref.id) return [];
 
+  const lookupId =
+    ref.source === "anilist"
+      ? ref.anilistId || (ref.id > 1000000 ? ref.id - 1000000 : ref.id)
+      : ref.id;
+
   const detailPath =
     ref.source === "anilist"
-      ? `/api/anime/ani/${ref.id}`
-      : `/api/anime/series/${ref.id}`;
+      ? `/api/anime/ani/${lookupId}`
+      : `/api/anime/series/${lookupId}`;
 
-  const anilistGuess = ref.anilistId || (ref.source === "anilist" ? ref.id : 0);
+  const anilistGuess =
+    ref.anilistId || (ref.source === "anilist" ? lookupId : 0);
 
   const [detailRes, invRes, qualRes] = await Promise.allSettled([
     fetchAniPmJson<AniPmDetail>(detailPath, providerContext),

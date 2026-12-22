@@ -29,8 +29,12 @@ function mapItemsToPosts(
     const anilistId = item.anilistId
       ? parseInt(String(item.anilistId), 10)
       : source === "anilist"
-        ? item.id
+        ? item.id > 1000000
+          ? item.id - 1000000
+          : item.id
         : undefined;
+    const effectiveId =
+      source === "anilist" && anilistId ? anilistId : item.id;
     const malId = item.malId ? parseInt(String(item.malId), 10) : undefined;
 
     const tagParts: string[] = [];
@@ -50,7 +54,7 @@ function mapItemsToPosts(
     posts.push({
       title: item.title.trim(),
       link: encodeRef({
-        id: item.id,
+        id: effectiveId,
         source,
         slug: item.slug || undefined,
         anilistId: Number.isFinite(anilistId) ? anilistId : undefined,

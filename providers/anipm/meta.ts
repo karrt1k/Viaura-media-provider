@@ -63,10 +63,15 @@ export const getMeta = async function ({
     true,
   );
 
+  const lookupId =
+    ref.source === "anilist"
+      ? ref.anilistId || (ref.id > 1000000 ? ref.id - 1000000 : ref.id)
+      : ref.id;
+
   const endpoint =
     ref.source === "anilist"
-      ? `/api/anime/ani/${ref.id}`
-      : `/api/anime/series/${ref.id}`;
+      ? `/api/anime/ani/${lookupId}`
+      : `/api/anime/series/${lookupId}`;
 
   let detail: AniPmDetail;
   let baseUrl: string;
@@ -78,7 +83,7 @@ export const getMeta = async function ({
     const fbEndpoint =
       ref.source === "anilist"
         ? `/api/anime/series/${ref.id}`
-        : `/api/anime/ani/${ref.id}`;
+        : `/api/anime/ani/${ref.anilistId || lookupId}`;
     const res = await fetchAniPmJson<AniPmDetail>(fbEndpoint, providerContext);
     detail = res.data;
     baseUrl = res.baseUrl;
