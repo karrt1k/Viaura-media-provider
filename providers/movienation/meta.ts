@@ -282,6 +282,7 @@ export const getMeta = async function ({
           qualityLabel: parsed.qualityLabel,
           size: parsed.size,
           archiveUrl: l.url,
+          imdbId: imdbId || undefined,
         };
       });
 

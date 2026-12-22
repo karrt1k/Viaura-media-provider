@@ -3,9 +3,13 @@ import {
   BETA_ORIGIN,
   decodeRef,
   fetchAniPmJson,
+  fetchAniSkipIntervals,
   fetchBetaHlsWithWaf,
+  fetchSettlarStreamWithWaf,
   formatBytes,
   getSetting,
+  loadBetaLibrary,
+  normalizeLibTitle,
   padEp,
   parseMasterPlaylist,
   resolvePlaylistUrl,
@@ -42,6 +46,7 @@ interface SkipResp {
 }
 
 interface PlaybackBootstrapResp {
+  settlarSelection?: string;
   skip?: {
     op?: { start?: number; end?: number };
     ed?: { start?: number; end?: number };
@@ -49,37 +54,32 @@ interface PlaybackBootstrapResp {
   };
 }
 
+interface SettlarSessionResp {
+  embedUrl?: string;
+}
+
 async function resolveBetaFolder(
   anilistId: number,
+  malId: number,
   title: string,
   providerContext: ProviderContext,
   signal?: AbortSignal,
 ): Promise<{ folder: string; foundInLibrary: boolean }> {
-  const { axios, commonHeaders, kvStore } = providerContext;
-  const cacheKey = `anipm_folder_${anilistId}`;
+  const { kvStore } = providerContext;
+  const cacheKey = `anipm_folder_${anilistId || malId}`;
   const cached = await getSetting<string>(providerContext, cacheKey, "");
   if (cached) return { folder: cached, foundInLibrary: true };
 
-  try {
-    const res = await axios.get<string>(`${BETA_ORIGIN}/library.json`, {
-      headers: {
-        "User-Agent": commonHeaders["User-Agent"] || "Mozilla/5.0",
-        Referer: `${BETA_ORIGIN}/`,
-      },
-      timeout: 12000,
-      signal,
-    });
-    const raw = typeof res.data === "string" ? res.data : JSON.stringify(res.data);
-    const re = new RegExp(
-      `"id"\\s*:\\s*${anilistId}\\b[\\s\\S]{0,1800}?"folder"\\s*:\\s*"([^"]+)"`,
-    );
-    const m = raw.match(re);
-    if (m?.[1]) {
-      if (kvStore) kvStore.set(cacheKey, m[1]).catch(() => {});
-      return { folder: m[1], foundInLibrary: true };
+  const lib = await loadBetaLibrary(providerContext, signal);
+  if (lib) {
+    const folder =
+      (anilistId ? lib.byId.get(anilistId) : undefined) ||
+      (malId ? lib.byMal.get(malId) : undefined) ||
+      (title ? lib.byTitle.get(normalizeLibTitle(title)) : undefined);
+    if (folder) {
+      if (kvStore) kvStore.set(cacheKey, folder).catch(() => {});
+      return { folder, foundInLibrary: true };
     }
-  } catch {
-    // Fall back to slugified folder pattern
   }
   const slug = slugifyTitle(title || "anime");
   return { folder: `${anilistId}-${slug}-v2`, foundInLibrary: false };
@@ -171,7 +171,7 @@ export const getStream = async function ({
   const malId = ref.malId || anilistId;
   const langParam = preferredAudio === "dub" ? "dub" : "sub";
 
-  const [pkgRes, betaMetaRes, qualRes, skipRes, bootRes] =
+  const [pkgRes, betaMetaRes, qualRes, skipRes, bootRes, aniSkipRes] =
     await Promise.allSettled([
       anilistId
         ? fetchAniPmJson<AniPmPackagesResp>(
@@ -196,7 +196,7 @@ export const getStream = async function ({
         : Promise.resolve(null),
       malId
         ? fetchAniPmJson<SkipResp>(
-            `/api/anime/skip?malId=${malId}&ep=${ep}&dur=${durSec}`,
+            `/api/anime/skip?malId=${malId}&ep=${ep}&dur=${durSec}${anilistId ? `&anilistId=${anilistId}` : ""}&lang=${langParam}`,
             providerContext,
             signal,
           )
@@ -206,26 +206,41 @@ export const getStream = async function ({
         providerContext,
         signal,
       ),
+      malId
+        ? fetchAniSkipIntervals(malId, ep, durSec, providerContext, signal)
+        : Promise.resolve([]),
     ]);
 
   const skips: SkipInterval[] = [];
+  const seenSkip = new Set<string>();
+  const pushSkip = (s: SkipInterval) => {
+    if (s.to <= s.from) return;
+    const key = `${s.title}:${s.from}:${s.to}`;
+    if (!seenSkip.has(key)) {
+      seenSkip.add(key);
+      skips.push(s);
+    }
+  };
   const skipData =
     (skipRes.status === "fulfilled" && skipRes.value?.data) ||
     (bootRes.status === "fulfilled" && bootRes.value?.data?.skip) ||
     null;
   if (skipData?.op?.end && skipData.op.end > (skipData.op.start || 0)) {
-    skips.push({
+    pushSkip({
       title: "Intro",
       from: Math.round(skipData.op.start || 0),
       to: Math.round(skipData.op.end),
     });
   }
   if (skipData?.ed?.end && skipData.ed.end > (skipData.ed.start || 0)) {
-    skips.push({
+    pushSkip({
       title: "Outro",
       from: Math.round(skipData.ed.start || 0),
       to: Math.round(skipData.ed.end),
     });
+  }
+  if (aniSkipRes.status === "fulfilled" && Array.isArray(aniSkipRes.value)) {
+    for (const s of aniSkipRes.value) pushSkip(s);
   }
 
   const rungs =
@@ -303,9 +318,10 @@ export const getStream = async function ({
     betaMeta?.available &&
     (!Array.isArray(betaMeta.episodes) || betaMeta.episodes.includes(ep));
 
-  if (anilistId) {
+  if (anilistId || malId) {
     const { folder, foundInLibrary } = await resolveBetaFolder(
       anilistId,
+      malId,
       ref.title || "",
       providerContext,
       signal,
@@ -357,6 +373,105 @@ export const getStream = async function ({
           skip: skips.length > 0 ? skips : undefined,
         });
       }
+    }
+  }
+
+  // 3. Settlar fallback for titles/movies/specials not hosted on Beta CNO
+  const settlarSelection =
+    bootRes.status === "fulfilled"
+      ? bootRes.value?.data?.settlarSelection
+      : undefined;
+  if (streams.length === 0 && settlarSelection) {
+    try {
+      const sessRes = await fetchAniPmJson<SettlarSessionResp>(
+        `/api/anime/settlar/session?selection=${encodeURIComponent(settlarSelection)}&provider=anipm&ep=${ep}&channel=${langParam}&telemetry=0`,
+        providerContext,
+        signal,
+      );
+      const embedUrl = sessRes.data?.embedUrl;
+      if (embedUrl) {
+        const settlarData = await fetchSettlarStreamWithWaf(
+          embedUrl,
+          providerContext,
+          signal,
+        );
+        if (settlarData?.master) {
+          for (const s of settlarData.skips) pushSkip(s);
+          let topQuality = "1080";
+          let size = rungEstimatedSize;
+          let audioLanguages: string[] =
+            langParam === "dub" ? ["English"] : ["Japanese"];
+          const subs: TextTracks = autoSubtitles
+            ? settlarData.tracks.map((t) => ({
+                title: t.label || "Subtitles",
+                language: t.lang || "en",
+                type: t.url.includes(".srt")
+                  ? ("application/x-subrip" as const)
+                  : ("text/vtt" as const),
+                uri: t.url,
+              }))
+            : [];
+          try {
+            const mRes = await providerContext.axios.get<string>(
+              settlarData.master,
+              {
+                headers: settlarData.headers,
+                timeout: 5000,
+                signal,
+              },
+            );
+            const mText = String(mRes.data || "");
+            if (/^\s*#EXTM3U/i.test(mText)) {
+              const parsed = parseMasterPlaylist(
+                mText,
+                settlarData.master,
+                durSec,
+              );
+              topQuality = parsed.topQuality;
+              if (parsed.estimatedSize) size = parsed.estimatedSize;
+              if (parsed.audioLanguages.length > 0) {
+                audioLanguages = parsed.audioLanguages;
+              }
+              if (autoSubtitles) {
+                const extraSubs = await unwrapHlsSubtitles(
+                  parsed.subtitles,
+                  settlarData.headers,
+                  providerContext,
+                  signal,
+                );
+                const seenUri = new Set(subs.map((x) => x.uri));
+                for (const x of extraSubs) {
+                  if (!seenUri.has(x.uri)) subs.push(x);
+                }
+              }
+            }
+          } catch {
+            // Keep extracted master playlist URL directly
+          }
+          const tags = [...audioLanguages];
+          if (audioLanguages.length > 1) tags.unshift("Multi-Audio");
+          streams.push({
+            server: buildServerTitle(
+              "Settlar Direct",
+              audioLanguages,
+              topQuality,
+              size,
+              isDownload,
+            ),
+            link: settlarData.master,
+            type: "m3u8",
+            quality:
+              preferredQuality !== "auto" ? preferredQuality : topQuality,
+            tag: size || undefined,
+            tags: tags.length > 0 ? tags : undefined,
+            subtitles: subs.length > 0 ? subs : undefined,
+            headers: settlarData.headers,
+            skip: skips.length > 0 ? skips : undefined,
+          });
+        }
+      }
+    } catch {
+      // Settlar fallback unavailable
     }
   }
 

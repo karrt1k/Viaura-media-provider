@@ -71,6 +71,8 @@ export interface Info {
   isAnime?: boolean;
   imdbId: string;
   tmdbId?: string;
+  malId?: string;
+  anilistId?: string;
   type: string;
   tags?: string[];
   cast?: string[];

@@ -1,4 +1,4 @@
-import { ProviderContext, TextTracks } from "../types";
+import { ProviderContext, SkipInterval, TextTracks } from "../types";
 
 export const MIRROR_DOMAINS = [
   "https://anipm.pk",
@@ -8,6 +8,7 @@ export const MIRROR_DOMAINS = [
 ];
 
 export const BETA_ORIGIN = "https://beta.cno.to";
+export const SETTLAR_ORIGIN = "https://embed.settlar.io";
 
 export interface AniPmRef {
   id: number;
@@ -91,6 +92,10 @@ export function resolvePlaylistUrl(baseUrl: string, rel: string): string {
   return `${dir}${t}`;
 }
 
+let sessionActiveDomain = "";
+const failedDomains = new Map<string, number>();
+const FAILED_DOMAIN_TTL_MS = 3 * 60 * 1000;
+
 export async function getBaseUrl(
   providerContext: ProviderContext,
 ): Promise<string> {
@@ -102,6 +107,9 @@ export async function getBaseUrl(
   const cleaned = custom.trim().replace(/\/+$/, "");
   if (cleaned && /^https?:\/\//i.test(cleaned)) {
     return cleaned;
+  }
+  if (sessionActiveDomain) {
+    return sessionActiveDomain;
   }
   const active = await getSetting<string>(
     providerContext,
@@ -121,10 +129,19 @@ export async function fetchAniPmJson<T>(
 ): Promise<{ data: T; baseUrl: string }> {
   const { axios, commonHeaders, kvStore } = providerContext;
   const primary = await getBaseUrl(providerContext);
-  const candidates = [primary];
-  for (const d of MIRROR_DOMAINS) {
-    if (!candidates.includes(d)) candidates.push(d);
+  const now = Date.now();
+  const ordered = [primary, ...MIRROR_DOMAINS.filter((d) => d !== primary)];
+  const fresh: string[] = [];
+  const stale: string[] = [];
+  for (const d of ordered) {
+    const failedAt = failedDomains.get(d);
+    if (failedAt && now - failedAt < FAILED_DOMAIN_TTL_MS) {
+      stale.push(d);
+    } else {
+      fresh.push(d);
+    }
   }
+  const candidates = [...fresh, ...stale];
 
   let lastErr: unknown = null;
   for (const domain of candidates) {
@@ -138,11 +155,13 @@ export async function fetchAniPmJson<T>(
           Accept: "application/json, text/plain, */*",
           Referer: `${domain}/`,
         },
-        timeout: 6500,
+        timeout: 4500,
         signal,
       });
       const parsed =
         typeof res.data === "string" ? (JSON.parse(res.data) as T) : res.data;
+      failedDomains.delete(domain);
+      sessionActiveDomain = domain;
       if (domain !== primary && kvStore) {
         kvStore.set("anipm_active_domain", domain).catch(() => {});
       }
@@ -153,6 +172,7 @@ export async function fetchAniPmJson<T>(
       if (status === 404 || status === 400) {
         throw err;
       }
+      failedDomains.set(domain, Date.now());
     }
   }
   throw lastErr || new Error("AniPM request failed on all mirror domains");
@@ -545,6 +565,325 @@ export async function fetchBetaHlsWithWaf(
     attempt = await tryFetch(waf.cookies, waf.userAgent);
     if (/^\s*#EXTM3U/i.test(attempt.text)) {
       return { text: attempt.text, headers: attempt.reqHeaders };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export interface BetaLibraryIndex {
+  byId: Map<number, string>;
+  byMal: Map<number, string>;
+  byTitle: Map<string, string>;
+}
+
+let cachedLibrary: { idx: BetaLibraryIndex; at: number } | null = null;
+let pendingLibraryPromise: Promise<BetaLibraryIndex | null> | null = null;
+const LIBRARY_TTL_MS = 10 * 60 * 1000;
+
+export function normalizeLibTitle(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** Loads and indexes Beta CNO's full library JSON once per session. */
+export async function loadBetaLibrary(
+  providerContext: ProviderContext,
+  signal?: AbortSignal,
+): Promise<BetaLibraryIndex | null> {
+  if (cachedLibrary && Date.now() - cachedLibrary.at < LIBRARY_TTL_MS) {
+    return cachedLibrary.idx;
+  }
+  if (pendingLibraryPromise) {
+    return pendingLibraryPromise;
+  }
+  pendingLibraryPromise = (async () => {
+    try {
+      const res = await providerContext.axios.get<string>(
+        `${BETA_ORIGIN}/library.json`,
+        {
+          headers: {
+            "User-Agent":
+              providerContext.commonHeaders["User-Agent"] || "Mozilla/5.0",
+            Referer: `${BETA_ORIGIN}/`,
+          },
+          timeout: 12000,
+          signal,
+        },
+      );
+      const data =
+        typeof res.data === "string"
+          ? (JSON.parse(res.data) as {
+              titles?: {
+                id?: number;
+                mal?: number | null;
+                title?: string | null;
+                lib?: { folder?: string | null } | null;
+              }[];
+            })
+          : (res.data as {
+              titles?: {
+                id?: number;
+                mal?: number | null;
+                title?: string | null;
+                lib?: { folder?: string | null } | null;
+              }[];
+            });
+      const byId = new Map<number, string>();
+      const byMal = new Map<number, string>();
+      const byTitle = new Map<string, string>();
+      for (const item of data?.titles || []) {
+        const folder = item?.lib?.folder?.trim();
+        if (!folder) continue;
+        if (item.id && Number.isFinite(Number(item.id))) {
+          byId.set(Number(item.id), folder);
+        }
+        if (item.mal && Number.isFinite(Number(item.mal))) {
+          if (!byMal.has(Number(item.mal))) byMal.set(Number(item.mal), folder);
+        }
+        if (item.title) {
+          const norm = normalizeLibTitle(item.title);
+          if (norm && !byTitle.has(norm)) byTitle.set(norm, folder);
+        }
+      }
+      const idx = { byId, byMal, byTitle };
+      cachedLibrary = { idx, at: Date.now() };
+      return idx;
+    } catch {
+      return cachedLibrary?.idx || null;
+    } finally {
+      pendingLibraryPromise = null;
+    }
+  })();
+  return pendingLibraryPromise;
+}
+
+/** Queries AniSkip v2 for Intro / Outro / Recap chapter timestamps by MAL ID. */
+export async function fetchAniSkipIntervals(
+  malId: number,
+  ep: number,
+  durSec: number,
+  providerContext: ProviderContext,
+  signal?: AbortSignal,
+): Promise<SkipInterval[]> {
+  if (!malId || malId <= 0 || ep <= 0) return [];
+  const base =
+    `https://api.aniskip.com/v2/skip-times/${malId}/${ep}` +
+    `?types[]=op&types[]=ed&types[]=recap&types[]=mixed-op&types[]=mixed-ed`;
+  const candidates =
+    durSec > 60 ? [`${base}&episodeLength=${Math.round(durSec)}`, base] : [base];
+
+  for (const url of candidates) {
+    try {
+      const res = await providerContext.axios.get<{
+        found?: boolean;
+        results?: {
+          skipType?: string;
+          interval?: { startTime?: number; endTime?: number };
+        }[];
+      }>(url, {
+        headers: {
+          "User-Agent":
+            providerContext.commonHeaders["User-Agent"] || "Mozilla/5.0",
+          Accept: "application/json",
+        },
+        timeout: 4000,
+        signal,
+      });
+      const data =
+        typeof res.data === "string" ? JSON.parse(res.data) : res.data;
+      if (!data?.found || !Array.isArray(data.results)) continue;
+      const out: SkipInterval[] = [];
+      for (const r of data.results) {
+        const start = Number(r?.interval?.startTime);
+        const end = Number(r?.interval?.endTime);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+          continue;
+        }
+        const t = String(r.skipType || "").toLowerCase();
+        const title =
+          t === "ed" || t === "mixed-ed"
+            ? "Outro"
+            : t === "recap"
+              ? "Recap"
+              : "Intro";
+        out.push({
+          title,
+          from: Math.round(start),
+          to: Math.round(end),
+        });
+      }
+      if (out.length > 0) return out;
+    } catch {
+      // Retry without episodeLength or return empty
+    }
+  }
+  return [];
+}
+
+let pendingSettlarWafPromise: Promise<{
+  cookies: string;
+  userAgent: string;
+}> | null = null;
+
+interface SettlarStreamPayload {
+  master?: string;
+  tracks?: { url?: string; label?: string; lang?: string }[];
+  skip?: {
+    intro?: { start?: number; end?: number };
+    outro?: { start?: number; end?: number };
+  };
+}
+
+function buildSettlarResponse(
+  parsed: SettlarStreamPayload,
+  reqHeaders: Record<string, string>,
+) {
+  const skips: SkipInterval[] = [];
+  const intro = parsed.skip?.intro;
+  const outro = parsed.skip?.outro;
+  if (intro?.end && intro.end > (intro.start || 0)) {
+    skips.push({
+      title: "Intro",
+      from: Math.round(intro.start || 0),
+      to: Math.round(intro.end),
+    });
+  }
+  if (outro?.end && outro.end > (outro.start || 0)) {
+    skips.push({
+      title: "Outro",
+      from: Math.round(outro.start || 0),
+      to: Math.round(outro.end),
+    });
+  }
+  return {
+    master: parsed.master || "",
+    tracks: (parsed.tracks || [])
+      .filter((t): t is { url: string; label?: string; lang?: string } =>
+        Boolean(t?.url),
+      )
+      .map((t) => ({ url: t.url, label: t.label, lang: t.lang })),
+    skips,
+    headers: {
+      "User-Agent": reqHeaders["User-Agent"],
+      Accept: "*/*",
+      Referer: `${SETTLAR_ORIGIN}/`,
+      ...(reqHeaders.Cookie ? { Cookie: reqHeaders.Cookie } : {}),
+    },
+  };
+}
+
+/** Resolves Settlar backup HLS manifest, tracks, and skips with Cloudflare WAF support. */
+export async function fetchSettlarStreamWithWaf(
+  embedUrl: string,
+  providerContext: ProviderContext,
+  signal?: AbortSignal,
+): Promise<{
+  master: string;
+  tracks: { url: string; label?: string; lang?: string }[];
+  skips: SkipInterval[];
+  headers: Record<string, string>;
+} | null> {
+  const { axios, commonHeaders, kvStore, openWebView } = providerContext;
+  const tMatch = embedUrl.match(/[?&]t=([^&]+)/);
+  if (!tMatch?.[1]) return null;
+  const streamApiUrl = `${SETTLAR_ORIGIN}/backup/v1/stream?t=${tMatch[1]}`;
+
+  const readSession = async () => ({
+    cookie: await getSetting<string>(providerContext, "settlar_cf_cookie", ""),
+    ua: await getSetting<string>(providerContext, "settlar_cf_ua", ""),
+  });
+
+  const buildHeaders = (cookie?: string, ua?: string): Record<string, string> => {
+    const h: Record<string, string> = {
+      "User-Agent": ua || commonHeaders["User-Agent"] || "Mozilla/5.0",
+      Accept: "application/json, text/plain, */*",
+      Referer: embedUrl,
+      Origin: SETTLAR_ORIGIN,
+    };
+    if (cookie) h.Cookie = cookie;
+    return h;
+  };
+
+  const tryFetchJson = async (cookie?: string, ua?: string) => {
+    const reqHeaders = buildHeaders(cookie, ua);
+    try {
+      const res = await axios.get<string>(streamApiUrl, {
+        headers: reqHeaders,
+        timeout: 6500,
+        signal,
+      });
+      const raw =
+        typeof res.data === "string" ? res.data : JSON.stringify(res.data);
+      const parsed = JSON.parse(raw) as SettlarStreamPayload;
+      return {
+        ok: Boolean(parsed?.master),
+        parsed,
+        status: 200,
+        text: raw,
+        reqHeaders,
+      };
+    } catch (err: unknown) {
+      const resp = (err as { response?: { status?: number; data?: string } })
+        ?.response;
+      return {
+        ok: false,
+        parsed: null,
+        status: resp?.status ?? 0,
+        text: typeof resp?.data === "string" ? resp.data : "",
+        reqHeaders,
+      };
+    }
+  };
+
+  const session = await readSession();
+  let attempt = await tryFetchJson(session.cookie, session.ua);
+  if (attempt.ok && attempt.parsed?.master) {
+    return buildSettlarResponse(attempt.parsed, attempt.reqHeaders);
+  }
+
+  if (
+    !isCloudflareChallenge(attempt.text, attempt.status) ||
+    typeof openWebView !== "function"
+  ) {
+    return null;
+  }
+
+  if (!pendingSettlarWafPromise) {
+    pendingSettlarWafPromise = (async () => {
+      const result = await openWebView(embedUrl, {
+        title: "AniPM Backup Verification",
+        description:
+          "Complete Cloudflare verification once to play this AniPM title",
+        waitForCookie: "cf_clearance",
+        timeoutMs: 120000,
+      });
+      const solvedCookie = extractCookieHeader(
+        result as {
+          cookies?: string;
+          cookie?: string;
+          cookieMap?: Record<string, string>;
+        },
+      );
+      const solvedUa = (result.userAgent || "").trim();
+      if (kvStore) {
+        if (solvedCookie) await kvStore.set("settlar_cf_cookie", solvedCookie);
+        if (solvedUa) await kvStore.set("settlar_cf_ua", solvedUa);
+      }
+      return { cookies: solvedCookie, userAgent: solvedUa };
+    })().finally(() => {
+      pendingSettlarWafPromise = null;
+    });
+  }
+
+  try {
+    const waf = await pendingSettlarWafPromise;
+    attempt = await tryFetchJson(waf.cookies, waf.userAgent);
+    if (attempt.ok && attempt.parsed?.master) {
+      return buildSettlarResponse(attempt.parsed, attempt.reqHeaders);
     }
   } catch {
     return null;

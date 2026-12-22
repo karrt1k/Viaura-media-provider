@@ -329,38 +329,55 @@ export async function fetchIntroDbSkip(
   episode: number | undefined,
   providerContext: ProviderContext,
   signal?: AbortSignal,
+  imdbId?: string,
 ): Promise<SkipInterval[]> {
-  if (!tmdbId) return [];
-  try {
-    let url = `https://api.theintrodb.org/v3/media?tmdb_id=${encodeURIComponent(tmdbId)}`;
+  const queries: string[] = [];
+  if (tmdbId) {
+    let q = `tmdb_id=${encodeURIComponent(tmdbId)}`;
     if (mediaType === "tv" && season && episode) {
-      url += `&season=${season}&episode=${episode}`;
+      q += `&season=${season}&episode=${episode}`;
     }
-    const res = await providerContext.axios.get<{
-      intro?: { start_ms?: number; end_ms?: number | null }[];
-      recap?: { start_ms?: number; end_ms?: number | null }[];
-      credits?: { start_ms?: number; end_ms?: number | null }[];
-    }>(url, { timeout: 3500, signal });
-    const data = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
-    const skips: SkipInterval[] = [];
-    const pushAll = (
-      items: { start_ms?: number; end_ms?: number | null }[] | undefined,
-      title: string,
-    ) => {
-      if (!Array.isArray(items)) return;
-      for (const it of items) {
-        const from = Math.round((it.start_ms || 0) / 1000);
-        const to = it.end_ms ? Math.round(it.end_ms / 1000) : 0;
-        if (to > from && to - from >= 5) {
-          skips.push({ title, from, to });
-        }
-      }
-    };
-    pushAll(data?.recap, "Recap");
-    pushAll(data?.intro, "Intro");
-    pushAll(data?.credits, "Credits");
-    return skips;
-  } catch {
-    return [];
+    queries.push(q);
   }
+  if (imdbId && /^tt\d+/i.test(imdbId)) {
+    let q = `imdb_id=${encodeURIComponent(imdbId)}`;
+    if (mediaType === "tv" && season && episode) {
+      q += `&season=${season}&episode=${episode}`;
+    }
+    queries.push(q);
+  }
+  if (queries.length === 0) return [];
+
+  for (const q of queries) {
+    try {
+      const url = `https://api.theintrodb.org/v3/media?${q}`;
+      const res = await providerContext.axios.get<{
+        intro?: { start_ms?: number; end_ms?: number | null }[];
+        recap?: { start_ms?: number; end_ms?: number | null }[];
+        credits?: { start_ms?: number; end_ms?: number | null }[];
+      }>(url, { timeout: 3500, signal });
+      const data = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
+      const skips: SkipInterval[] = [];
+      const pushAll = (
+        items: { start_ms?: number; end_ms?: number | null }[] | undefined,
+        title: string,
+      ) => {
+        if (!Array.isArray(items)) return;
+        for (const it of items) {
+          const from = Math.round((it.start_ms || 0) / 1000);
+          const to = it.end_ms ? Math.round(it.end_ms / 1000) : 0;
+          if (to > from && to - from >= 5) {
+            skips.push({ title, from, to });
+          }
+        }
+      };
+      pushAll(data?.recap, "Recap");
+      pushAll(data?.intro, "Intro");
+      pushAll(data?.credits, "Credits");
+      if (skips.length > 0) return skips;
+    } catch {
+      // Try next ID lookup or return empty
+    }
+  }
+  return [];
 }

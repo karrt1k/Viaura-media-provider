@@ -1,4 +1,4 @@
-import { ProviderContext } from "../types";
+import { ProviderContext, SkipInterval } from "../types";
 
 export const DEFAULT_BASE_URL = "https://movienation.mom";
 
@@ -12,6 +12,7 @@ export interface QualityArchiveLink {
   directUrl?: string;
   vcloudUrl?: string;
   gdflixUrl?: string;
+  imdbId?: string;
 }
 
 export async function getSetting<T>(
@@ -301,5 +302,42 @@ export function decodeBundle<T>(
     return JSON.parse(decodeURIComponent(raw)) as T;
   } catch {
     return null;
+  }
+}
+
+export async function fetchIntroDbSkipByImdb(
+  imdbId: string | undefined,
+  mediaType: "movie" | "tv",
+  providerContext: ProviderContext,
+  signal?: AbortSignal,
+): Promise<SkipInterval[]> {
+  if (!imdbId || !/^tt\d+/i.test(imdbId)) return [];
+  try {
+    const url = `https://api.theintrodb.org/v3/media?imdb_id=${encodeURIComponent(imdbId)}`;
+    void mediaType;
+    const res = await providerContext.axios.get<{
+      intro?: { start_ms?: number; end_ms?: number | null }[];
+      recap?: { start_ms?: number; end_ms?: number | null }[];
+      credits?: { start_ms?: number; end_ms?: number | null }[];
+    }>(url, { timeout: 3500, signal });
+    const data = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
+    const skips: SkipInterval[] = [];
+    const pushAll = (
+      items: { start_ms?: number; end_ms?: number | null }[] | undefined,
+      title: string,
+    ) => {
+      if (!Array.isArray(items)) return;
+      for (const it of items) {
+        const from = Math.round((it.start_ms || 0) / 1000);
+        const to = it.end_ms ? Math.round(it.end_ms / 1000) : 0;
+        if (to > from && to - from >= 5) skips.push({ title, from, to });
+      }
+    };
+    pushAll(data?.recap, "Recap");
+    pushAll(data?.intro, "Intro");
+    pushAll(data?.credits, "Credits");
+    return skips;
+  } catch {
+    return [];
   }
 }

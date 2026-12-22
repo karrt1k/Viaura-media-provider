@@ -1,8 +1,9 @@
-import { ProviderContext, Stream } from "../types";
+import { ProviderContext, SkipInterval, Stream } from "../types";
 import {
   decodeBase64,
   decodeBundle,
   DEFAULT_ALLOWED_RESOLUTIONS,
+  fetchIntroDbSkipByImdb,
   formatBytes,
   getSetting,
   QualityArchiveLink,
@@ -29,33 +30,57 @@ async function extractGdFlixStreams(
   isDownload?: boolean,
 ): Promise<Stream[]> {
   const { axios, cheerio, commonHeaders } = providerContext;
-  const res = await axios.get<string>(gdflixUrl, {
-    headers: { ...commonHeaders, Referer: "https://bollydrive.bond/" },
-    signal,
-  });
-  const $ = cheerio.load(res.data);
+  const cleanUrl = gdflixUrl.replace(/([^:])\/\/+/g, "$1/");
+  let html = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await axios.get<string>(cleanUrl, {
+        headers: { ...commonHeaders, Referer: "https://bollydrive.bond/" },
+        timeout: 8000,
+        signal,
+      });
+      html = String(res.data || "");
+      if (html) break;
+    } catch {
+      if (attempt === 1) return [];
+    }
+  }
+  if (!html) return [];
+
+  const $ = cheerio.load(html);
   const streams: Stream[] = [];
   const seen = new Set<string>();
 
   $("a[href]").each((_, el) => {
     const a = $(el);
-    const href = (a.attr("href") || "").trim();
+    let href = (a.attr("href") || "").trim();
     const txt = a.text().replace(/\s+/g, " ").trim();
-    if (!/^https?:\/\//i.test(href) || seen.has(href)) return;
-    if (
-      /instadl|fastcdn|r2\.cloudflarestorage/i.test(href) ||
-      /instant\s*dl/i.test(txt)
-    ) {
-      seen.add(href);
-      streams.push({
-        server: makeServerName("GDFlix", qualityLabel, size, isDownload),
-        link: href,
-        type: href.includes(".mp4") ? "mp4" : "mkv",
-        quality,
-        tag: size || undefined,
-        headers: { Referer: gdflixUrl },
-      });
+    if (!/^https?:\/\//i.test(href)) return;
+    const isDirectMatch =
+      /instadl|fastcdn|r2\.cloudflarestorage|workers\.dev|pixeldrain\.|zfile|\.(?:mkv|mp4)(?:\?|$)/i.test(
+        href,
+      ) ||
+      /instant\s*dl|fast\s*cloud|cloud\s*download|direct\s*download|resumeble/i.test(
+        txt,
+      );
+    if (!isDirectMatch) return;
+
+    const pm = href.match(/pixeldrain\.[^/]+\/(?:u|api\/file)\/([a-zA-Z0-9]+)/);
+    let prefix = "GDFlix";
+    if (pm) {
+      href = `https://pixeldrain.dev/api/file/${pm[1]}`;
+      prefix = "PixelDrain";
     }
+    if (seen.has(href)) return;
+    seen.add(href);
+    streams.push({
+      server: makeServerName(prefix, qualityLabel, size, isDownload),
+      link: href,
+      type: href.includes(".mp4") ? "mp4" : "mkv",
+      quality,
+      tag: size || undefined,
+      headers: pm ? undefined : { Referer: cleanUrl },
+    });
   });
 
   return streams;
@@ -487,7 +512,16 @@ export const getStream = async function ({
   );
   const activeTargets = filtered.length > 0 ? filtered : targets;
 
-  const perQuality = await Promise.allSettled(
+  const imdbId = targets.find((t) => t.imdbId)?.imdbId;
+  const skipTask = fetchIntroDbSkipByImdb(
+    imdbId,
+    type === "series" ? "tv" : "movie",
+    providerContext,
+    signal,
+  );
+
+  const [perQuality, skips] = await Promise.all([
+    Promise.allSettled(
     activeTargets.map(async (item) => {
       if (item.directUrl || item.vcloudUrl || item.gdflixUrl) {
         const directStreams: Stream[] = [];
@@ -575,7 +609,9 @@ export const getStream = async function ({
       }
       return resolveBollyDriveFile(item, providerContext, signal, isDownload);
     }),
-  );
+    ),
+    skipTask,
+  ]);
 
   const allStreams: Stream[] = [];
   const seenStreamLinks = new Set<string>();
@@ -584,7 +620,9 @@ export const getStream = async function ({
       for (const s of r.value) {
         if (!s.link || seenStreamLinks.has(s.link)) continue;
         seenStreamLinks.add(s.link);
-        allStreams.push(s);
+        allStreams.push(
+          skips.length > 0 ? { ...s, skip: skips } : s,
+        );
       }
     }
   }

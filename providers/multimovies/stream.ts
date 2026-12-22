@@ -1,5 +1,6 @@
 import { ProviderContext, SkipInterval, Stream, TextTracks } from "../types";
 import {
+  decodeBase64,
   decodeBundle,
   extractOrigin,
   fetchIntroDbSkip,
@@ -61,7 +62,7 @@ async function verifyAndInspectM3u8(
     if (referer) headers.Referer = referer;
     const res = await axios.get<string>(m3u8Url, {
       headers,
-      timeout: 4500,
+      timeout: 8000,
       signal,
     });
     const text = String(res.data || "");
@@ -119,7 +120,7 @@ async function resolveEarnVids(
   try {
     const res = await axios.get<string>(embedUrl, {
       headers: { ...commonHeaders, Referer: referer },
-      timeout: 7000,
+      timeout: 10000,
       signal,
     });
     const html = String(res.data || "");
@@ -157,22 +158,36 @@ async function resolveEarnVids(
           providerContext,
           signal,
         );
-        if (!fb) return [];
-        return [
-          {
-            hostKey: "earnvids",
-            hostLabel: "EarnVids",
-            url: hls2,
-            streamType: "m3u8",
-            quality: fb.topQuality,
-            size: fb.estimatedSize || fallbackSize,
-            audioLanguages: fb.audioLanguages,
-            subtitles: [...parsePackedSubtitles(unpacked, origin), ...fb.subtitles],
-            headers: { Referer: `${origin}/` },
-          },
-        ];
+        if (fb) {
+          return [
+            {
+              hostKey: "earnvids",
+              hostLabel: "EarnVids",
+              url: hls2,
+              streamType: "m3u8",
+              quality: fb.topQuality,
+              size: fb.estimatedSize || fallbackSize,
+              audioLanguages: fb.audioLanguages,
+              subtitles: [...parsePackedSubtitles(unpacked, origin), ...fb.subtitles],
+              headers: { Referer: `${origin}/` },
+            },
+          ];
+        }
       }
-      return [];
+      // Return extracted masterUrl directly if inspection timed out on slow CDN
+      return [
+        {
+          hostKey: "earnvids",
+          hostLabel: "EarnVids",
+          url: masterUrl,
+          streamType: "m3u8",
+          quality: "1080",
+          size: fallbackSize,
+          audioLanguages: [],
+          subtitles: parsePackedSubtitles(unpacked, origin),
+          headers: { Referer: `${origin}/` },
+        },
+      ];
     }
 
     const subs = [...parsePackedSubtitles(unpacked, origin), ...inspected.subtitles];
@@ -531,33 +546,160 @@ async function resolveInsertUnit(
   }
 }
 
+async function resolveStreamHgCode(
+  code: string,
+  referer: string,
+  durationSec: number | undefined,
+  fallbackSize: string,
+  providerContext: ProviderContext,
+  signal?: AbortSignal,
+): Promise<StreamCandidate[]> {
+  const cleanCode = code.trim();
+  if (!cleanCode) return [];
+  const mirrors = [
+    `https://minochinos.com/embed/${cleanCode}`,
+    `https://dhcplay.com/e/${cleanCode}`,
+    `https://hanerix.com/e/${cleanCode}`,
+  ];
+  for (const mUrl of mirrors) {
+    const out = await resolveEarnVids(
+      mUrl,
+      referer,
+      durationSec,
+      fallbackSize,
+      providerContext,
+      signal,
+    );
+    if (out.length > 0) return out;
+  }
+  return [];
+}
+
+async function resolveTheNeozen(
+  theneozenUrl: string,
+  pageUrl: string,
+  durationSec: number | undefined,
+  providerContext: ProviderContext,
+  signal?: AbortSignal,
+): Promise<StreamCandidate[]> {
+  if (!theneozenUrl) return [];
+  const { axios, commonHeaders } = providerContext;
+  try {
+    const pageRes = await axios.get<string>(theneozenUrl, {
+      headers: { ...commonHeaders, Referer: pageUrl },
+      timeout: 7000,
+      signal,
+    });
+    const html = String(pageRes.data || "");
+    const finalId = html.match(/let\s+FinalID\s*=\s*"([^"]+)"/)?.[1];
+    const idType = html.match(/let\s+idType\s*=\s*"([^"]+)"/)?.[1] || "imdbid";
+    const myKey = html.match(/let\s+myKey\s*=\s*"([^"]+)"/)?.[1];
+    const apiBase =
+      html.match(/let\s+api_url\s*=\s*"([^"]+)"/)?.[1] ||
+      "https://streams.theneozen.com";
+    const playerBase =
+      html.match(/let\s+player_base\s*=\s*"([^"]+)"/)?.[1] ||
+      "https://pro.theneozen.com";
+    if (!finalId || !myKey) return [];
+
+    const apiRes = await axios.get<{
+      success?: boolean;
+      data?: { filename?: string; fileslug?: string; fsize?: string }[];
+    }>(
+      `${apiBase}/mymovieapi?${encodeURIComponent(idType)}=${encodeURIComponent(finalId)}&key=${encodeURIComponent(myKey)}`,
+      {
+        headers: { ...commonHeaders, Referer: theneozenUrl },
+        timeout: 6500,
+        signal,
+      },
+    );
+    const apiJson =
+      typeof apiRes.data === "string" ? JSON.parse(apiRes.data) : apiRes.data;
+    const item = apiJson?.data?.[0];
+    const slug = item?.fileslug;
+    if (!slug) return [];
+
+    const helperRes = await axios.post<{
+      mresult?: string;
+    }>(
+      `${playerBase}/embedhelper2.php`,
+      `sid=${encodeURIComponent(slug)}&UserFavSite=&currentDomain=${encodeURIComponent(JSON.stringify([extractOrigin(theneozenUrl).replace(/^https?:\/\//, ""), extractOrigin(playerBase).replace(/^https?:\/\//, "")]))}`,
+      {
+        headers: {
+          ...commonHeaders,
+          "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+          Origin: playerBase,
+          Referer: `${playerBase}/evid/${slug}`,
+        },
+        timeout: 7000,
+        signal,
+      },
+    );
+    const helperJson =
+      typeof helperRes.data === "string"
+        ? JSON.parse(helperRes.data)
+        : helperRes.data;
+    if (!helperJson?.mresult) return [];
+
+    const decoded = JSON.parse(decodeBase64(helperJson.mresult)) as Record<
+      string,
+      string
+    >;
+    const code = decoded.smwh || Object.values(decoded).find(Boolean) || "";
+    if (!code) return [];
+    return resolveStreamHgCode(
+      code,
+      `${playerBase}/evid/${slug}`,
+      durationSec,
+      item?.fsize || "",
+      providerContext,
+      signal,
+    );
+  } catch {
+    return [];
+  }
+}
+
 async function resolveModiplayBundle(
   modiplayUrl: string,
   pageUrl: string,
   durationSec: number | undefined,
   providerContext: ProviderContext,
   signal?: AbortSignal,
-): Promise<StreamCandidate[]> {
+): Promise<{ streams: StreamCandidate[]; imdbId?: string }> {
   const { axios, cheerio, commonHeaders } = providerContext;
   const origin = extractOrigin(modiplayUrl) || "https://rozgarlelo.modiplay.xyz";
   try {
     const res = await axios.get<string>(modiplayUrl, {
       headers: { ...commonHeaders, Referer: pageUrl },
-      timeout: 5000,
+      timeout: 9000,
       signal,
     });
     const $ = cheerio.load(res.data);
 
     let earnvidsUrl = "";
     let vidaraUrl = "";
+    let streamhgCode = "";
+    let discoveredImdb = "";
     $(".srv-item[data-url]").each((_, el) => {
       const plat = ($(el).attr("data-platform") || "").toLowerCase();
       const dUrl = ($(el).attr("data-url") || "").trim();
+      const dCode = ($(el).attr("data-code") || "").trim();
+      if (!discoveredImdb) {
+        const im = dCode.match(/\b(tt\d{5,12})\b/) || dUrl.match(/\b(tt\d{5,12})\b/);
+        if (im) discoveredImdb = im[1];
+      }
       if (!dUrl) return;
       if ((plat === "earnvids" || /minochinos\./i.test(dUrl)) && !earnvidsUrl) {
         earnvidsUrl = dUrl;
       } else if ((plat === "vidara" || /vidara\./i.test(dUrl)) && !vidaraUrl) {
         vidaraUrl = dUrl;
+      } else if (
+        (plat === "streamhg" || /multimoviesshg\.com\/e\//i.test(dUrl)) &&
+        !streamhgCode
+      ) {
+        const cm = dUrl.match(/\/e\/([a-zA-Z0-9_-]+)/);
+        if (cm?.[1]) streamhgCode = cm[1];
       }
     });
 
@@ -592,7 +734,9 @@ async function resolveModiplayBundle(
       dlTask,
       earnvidsUrl
         ? resolveEarnVids(earnvidsUrl, modiplayUrl, durationSec, sizeHint, providerContext, signal)
-        : Promise.resolve([]),
+        : streamhgCode
+          ? resolveStreamHgCode(streamhgCode, modiplayUrl, durationSec, sizeHint, providerContext, signal)
+          : Promise.resolve([]),
       vidaraUrl
         ? resolveVidara(vidaraUrl, durationSec, providerContext, signal)
         : Promise.resolve([]),
@@ -604,9 +748,9 @@ async function resolveModiplayBundle(
         if (!c.size) c.size = sizeHint;
       }
     }
-    return out;
+    return { streams: out, imdbId: discoveredImdb || undefined };
   } catch {
-    return [];
+    return { streams: [] };
   }
 }
 
@@ -682,11 +826,13 @@ export const getStream = async function ({
 
   const modiplayUrl =
     bundle.servers.find((s) => /modiplay\.xyz/i.test(s.url))?.url || "";
+  const theneozenUrl =
+    bundle.servers.find((s) => /theneozen\.com/i.test(s.url))?.url || "";
   const hdplay4uUrl =
     bundle.servers.find((s) => /hdplay4u\./i.test(s.url))?.url || "";
   const isTv = Boolean(bundle.season && bundle.episode);
 
-  const [modiplayRes, watchoutRes, insertUnitRes, skipIntervals] =
+  const [modiplayRes, neozenRes, watchoutRes, insertUnitRes, skipIntervals] =
     await Promise.allSettled([
       modiplayUrl
         ? resolveModiplayBundle(
@@ -696,7 +842,19 @@ export const getStream = async function ({
             providerContext,
             signal,
           )
-        : Promise.resolve([]),
+        : Promise.resolve({
+            streams: [] as StreamCandidate[],
+            imdbId: undefined as string | undefined,
+          }),
+      theneozenUrl
+        ? resolveTheNeozen(
+            theneozenUrl,
+            bundle.pageUrl,
+            bundle.durationSec,
+            providerContext,
+            signal,
+          )
+        : Promise.resolve([] as StreamCandidate[]),
       resolveWatchout(
         bundle.tmdbId,
         bundle.season,
@@ -722,16 +880,36 @@ export const getStream = async function ({
         bundle.episode,
         providerContext,
         signal,
+        bundle.imdbId,
       ),
     ]);
 
   const candidates: StreamCandidate[] = [];
-  for (const r of [modiplayRes, watchoutRes, insertUnitRes]) {
+  if (modiplayRes.status === "fulfilled") {
+    candidates.push(...modiplayRes.value.streams);
+  }
+  for (const r of [neozenRes, watchoutRes, insertUnitRes]) {
     if (r.status === "fulfilled") candidates.push(...r.value);
   }
 
-  const skips: SkipInterval[] =
+  let skips: SkipInterval[] =
     skipIntervals.status === "fulfilled" ? skipIntervals.value : [];
+  if (
+    skips.length === 0 &&
+    !bundle.imdbId &&
+    modiplayRes.status === "fulfilled" &&
+    modiplayRes.value.imdbId
+  ) {
+    skips = await fetchIntroDbSkip(
+      undefined,
+      isTv ? "tv" : "movie",
+      bundle.season,
+      bundle.episode,
+      providerContext,
+      signal,
+      modiplayRes.value.imdbId,
+    );
+  }
 
   const deduped: StreamCandidate[] = [];
   const seenUrl = new Set<string>();

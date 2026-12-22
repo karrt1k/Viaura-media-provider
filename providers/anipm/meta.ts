@@ -234,6 +234,8 @@ export const getMeta = async function ({
     logo,
     isAnime: true,
     imdbId: "",
+    malId: malId ? String(malId) : undefined,
+    anilistId: anilistId ? String(anilistId) : undefined,
     type: isMovie ? "movie" : "series",
     tags: tags.length > 0 ? tags : undefined,
     rating,
