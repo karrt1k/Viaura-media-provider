@@ -28,5 +28,15 @@
     "description": "Japanese (Sub) & English (Dub) anime with multi-language VTT subtitles and intro/outro skip (No Hindi audio)",
     "hasSettings": true,
     "disabled": false
+  },
+  {
+    "display_name": "Animetsu",
+    "value": "animetsu",
+    "version": "1.0.0",
+    "icon": "https://animetsu.site/android-chrome-512x512.png",
+    "type": "global",
+    "description": "Japanese (Sub) & English (Dub) anime with Sun, Kite, Pam & AniYan HLS streams, Pahe MP4 downloads, VTT subtitles and AniSkip chapters (No Hindi audio)",
+    "hasSettings": true,
+    "disabled": false
   }
 ]
