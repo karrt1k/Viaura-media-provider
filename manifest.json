@@ -32,10 +32,10 @@
   {
     "display_name": "Animetsu",
     "value": "animetsu",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "icon": "https://animetsu.site/android-chrome-512x512.png",
     "type": "global",
-    "description": "Japanese (Sub) & English (Dub) anime with Sun, Kite, Pam & AniYan HLS streams, Pahe MP4 downloads, VTT subtitles and AniSkip chapters (No Hindi audio)",
+    "description": "Japanese (Sub) & English (Dub) anime with Sun, Bee & AniYan direct HLS streams, Pahe MP4 downloads, ASS/VTT subtitles and AniSkip chapters (No Hindi audio)",
     "hasSettings": true,
     "disabled": false
   }

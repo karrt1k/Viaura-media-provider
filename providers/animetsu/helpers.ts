@@ -93,6 +93,44 @@ export function resolvePlaylistUrl(baseUrl: string, relativeOrAbs: string): stri
   return `${dir}${t}`;
 }
 
+export function unwrapAnimetsuProxy(rawUrl: string): {
+  url: string;
+  ref: string;
+  origin: string;
+} {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return { url: "", ref: "", origin: "" };
+  const abs = trimmed.startsWith("/")
+    ? `https://api.animetsu.site${trimmed}`
+    : trimmed;
+  const qIdx = abs.indexOf("?");
+  if (qIdx < 0 || !/\/proxy\?/i.test(abs.slice(0, qIdx + 1))) {
+    return { url: abs, ref: "", origin: "" };
+  }
+  let innerUrl = "";
+  let ref = "";
+  let origin = "";
+  const query = abs.slice(qIdx + 1).split("#")[0];
+  for (const part of query.split("&")) {
+    const eq = part.indexOf("=");
+    if (eq < 0) continue;
+    const k = part.slice(0, eq).toLowerCase();
+    const rawVal = part.slice(eq + 1).replace(/\+/g, " ");
+    let val = rawVal;
+    try {
+      val = decodeURIComponent(rawVal);
+    } catch {
+      val = rawVal;
+    }
+    if (k === "url" && /^https?:\/\//i.test(val)) innerUrl = val;
+    else if (k === "ref" && val) ref = val;
+    else if (k === "origin" && val) origin = val;
+  }
+  return innerUrl
+    ? { url: innerUrl, ref, origin }
+    : { url: abs, ref, origin };
+}
+
 export function siteHeaders(providerContext: ProviderContext): Record<string, string> {
   return {
     "User-Agent": providerContext.commonHeaders["User-Agent"] || "Mozilla/5.0",
@@ -217,6 +255,8 @@ export function parseMasterPlaylist(
   durationSec?: number,
 ): {
   topQuality: string;
+  safeQuality: string;
+  firstVariantUrl: string;
   maxBandwidth: number;
   estimatedSize: string;
   audioLanguages: string[];
@@ -228,6 +268,9 @@ export function parseMasterPlaylist(
   const subtitles: TextTracks = [];
   let maxBandwidth = 0;
   let topHeight = 0;
+  let hasSubOr1080 = false;
+  let firstVariantUrl = "";
+  let expectVariantUri = false;
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
@@ -247,15 +290,17 @@ export function parseMasterPlaylist(
         if (label) audioSet.add(label);
       } else if (mediaType === "SUBTITLES" && uriM?.[1]) {
         const uri = resolvePlaylistUrl(playlistUrl, uriM[1]);
-        if (uri && !subSeen.has(uri)) {
+        const uriPath = uri.split("?")[0].toLowerCase();
+        // Skip HLS subtitle playlists (.m3u8) from external downloader list
+        if (uri && !uriPath.endsWith(".m3u8") && !subSeen.has(uri)) {
           subSeen.add(uri);
           const title = nameM?.[1] || langM?.[1] || "Subtitles";
           subtitles.push({
             title,
             language: (langM?.[1] || title).slice(0, 8),
-            type: uri.includes(".srt")
+            type: uriPath.endsWith(".srt")
               ? "application/x-subrip"
-              : uri.includes(".ttml")
+              : uriPath.endsWith(".ttml")
                 ? "application/ttml+xml"
                 : "text/vtt",
             uri,
@@ -277,6 +322,16 @@ export function parseMasterPlaylist(
       const h = resM ? parseInt(resM[1], 10) : 0;
       if (bw > maxBandwidth) maxBandwidth = bw;
       if (h > topHeight) topHeight = h;
+      if (h > 0 && h <= 1120) hasSubOr1080 = true;
+      expectVariantUri = true;
+      continue;
+    }
+
+    if (expectVariantUri && !line.startsWith("#")) {
+      expectVariantUri = false;
+      if (!firstVariantUrl) {
+        firstVariantUrl = resolvePlaylistUrl(playlistUrl, line);
+      }
     }
   }
 
@@ -287,6 +342,10 @@ export function parseMasterPlaylist(
   else if (topHeight >= 400) topQuality = "480";
   else if (topHeight > 0) topQuality = "360";
 
+  // Keep adaptive HLS streams that include <=1080p renditions from being demoted by 1080p device caps
+  const safeQuality =
+    topHeight >= 1800 && hasSubOr1080 ? "1080" : topQuality;
+
   let estimatedSize = "";
   if (maxBandwidth > 0 && durationSec && durationSec > 60) {
     const f = formatBytes((maxBandwidth * durationSec) / 8);
@@ -295,6 +354,8 @@ export function parseMasterPlaylist(
 
   return {
     topQuality,
+    safeQuality,
+    firstVariantUrl,
     maxBandwidth,
     estimatedSize,
     audioLanguages: Array.from(audioSet),
