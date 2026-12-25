@@ -38,5 +38,15 @@
     "description": "Japanese (Sub) & English (Dub) anime with Sun, Bee & AniYan direct HLS streams, Pahe MP4 downloads, ASS/VTT subtitles and AniSkip chapters (No Hindi audio)",
     "hasSettings": true,
     "disabled": false
+  },
+  {
+    "display_name": "Re:ANIME",
+    "value": "reanime",
+    "version": "1.0.0",
+    "icon": "https://reanime.cz/apple-touch-icon.png",
+    "type": "global",
+    "description": "Japanese (Sub) & English (Dub) anime across reanime.cz/.to/.wtf/.bz mirrors with multi-server direct HLS, Pahe MP4 downloads, ASS/VTT subtitles and Flix+AniSkip chapters (No Hindi audio)",
+    "hasSettings": true,
+    "disabled": false
   }
 ]
