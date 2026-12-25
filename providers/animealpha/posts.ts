@@ -219,10 +219,21 @@ export const getPosts = async function ({
     route = `/anime?genre=${encodeURIComponent(genre)}&page=${page}`;
   }
 
+  const isHomeCatalog = filter === "home";
   const res = await alphaFetchHtml(route, providerContext, signal, {
-    allowWebView: true,
+    allowWebView: !isHomeCatalog,
   });
-  if (!res.html) return [];
+  if (!res.html) {
+    if (isHomeCatalog) {
+      const { text, baseUrl } = await alphaFetchPublicText(
+        "/latest/rss",
+        providerContext,
+        signal,
+      );
+      return text ? parseRssPosts(text, baseUrl) : [];
+    }
+    return [];
+  }
   return parseHtmlPosts(res.html, res.baseUrl, cheerio);
 };
 
@@ -251,32 +262,7 @@ export const getSearchPosts = async function ({
     { allowWebView: true },
   );
   if (res.html) {
-    const posts = parseHtmlPosts(res.html, res.baseUrl, cheerio);
-    if (posts.length > 0) return posts;
+    return parseHtmlPosts(res.html, res.baseUrl, cheerio);
   }
-
-  // Fallback to search_suggestions JSON if HTML search had no cards
-  const sug = await alphaFetchPublicText(
-    `/search_suggestions?q=${encodeURIComponent(q)}`,
-    providerContext,
-    signal,
-  );
-  if (sug.text) {
-    try {
-      const parsed = JSON.parse(sug.text) as {
-        suggestions?: { name?: string; url?: string; image?: string }[];
-      };
-      const out: Post[] = [];
-      for (const s of parsed.suggestions || []) {
-        const id = extractAnimeId(s.url || "");
-        const p = makePost(id, s.name || "", s.image || "", sug.baseUrl);
-        if (p) out.push(p);
-      }
-      return dedupePosts(out);
-    } catch {
-      return [];
-    }
-  }
-
   return [];
 };

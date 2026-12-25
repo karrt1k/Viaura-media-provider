@@ -8,7 +8,9 @@ const ANUBIS_COOKIE_NAME = "techaro.lol-anubis-auth-347ddb4a";
 const KV_COOKIE_KEY = "animealpha_cookie";
 const KV_UA_KEY = "animealpha_ua";
 const KV_WAF_LOCK_KEY = "animealpha_waf_lock_ts";
+const KV_WAF_COOLDOWN_KEY = "animealpha_waf_cooldown_until";
 const WAF_LOCK_TTL_MS = 25000;
+const WAF_COOLDOWN_MS = 25000;
 
 export interface AlphaPostRef {
   id: string;
@@ -257,25 +259,6 @@ function extractCookieHeader(result: {
   return "";
 }
 
-// Keep injectedJavaScript free of forbidden sandbox tokens while detecting Anubis completion.
-const ANUBIS_WAIT_SCRIPT = `(function() {
-  var tries = 0;
-  var t = setInterval(function() {
-    tries++;
-    var title = String(document.title || '');
-    var ck = String(document.cookie || '');
-    var html = (document.documentElement && document.documentElement.outerHTML) || '';
-    var challenged = /not a bot|just a moment|attention required/i.test(title) || /anubis_challenge|anubis_version/i.test(html);
-    if (!challenged && (ck.indexOf('techaro.lol-anubis-auth') >= 0 || html.length > 2500) && document.readyState === 'complete') {
-      clearInterval(t);
-      if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-        window.ReactNativeWebView.postMessage(JSON.stringify({ __waf: true, data: html }));
-      }
-    }
-    if (tries > 150) clearInterval(t);
-  }, 300);
-})();`;
-
 let pendingWafPromise: Promise<{
   cookies: string;
   userAgent: string;
@@ -283,13 +266,39 @@ let pendingWafPromise: Promise<{
   url: string;
 }> | null = null;
 
+async function readJarCookies(
+  providerContext: ProviderContext,
+  url: string,
+): Promise<string> {
+  try {
+    const fn = (
+      providerContext as unknown as {
+        getCookies?: (u: string) => Promise<Record<string, string>>;
+      }
+    ).getCookies;
+    if (typeof fn !== "function") return "";
+    const map = await fn(url);
+    if (!map || typeof map !== "object") return "";
+    return Object.entries(map)
+      .filter(([, v]) => Boolean(v))
+      .map(([k, v]) => `${k}=${v}`)
+      .join("; ");
+  } catch {
+    return "";
+  }
+}
+
 async function readSession(
   providerContext: ProviderContext,
+  url?: string,
 ): Promise<{ cookie: string; ua: string }> {
-  const [cookie, ua] = await Promise.all([
+  const [kvCookie, ua, jarCookie] = await Promise.all([
     getSetting<string>(providerContext, KV_COOKIE_KEY, ""),
     getSetting<string>(providerContext, KV_UA_KEY, ""),
+    url ? readJarCookies(providerContext, url) : Promise.resolve(""),
   ]);
+  // Jar cookies win over stale kvStore entries on name clash
+  const cookie = mergeCookieStrings(kvCookie, jarCookie);
   return { cookie, ua };
 }
 
@@ -308,9 +317,21 @@ async function saveSession(
   }
 }
 
+async function setWafCooldown(
+  providerContext: ProviderContext,
+  untilMs: number,
+): Promise<void> {
+  try {
+    await providerContext.kvStore?.set(KV_WAF_COOLDOWN_KEY, untilMs);
+  } catch {
+    // ignore
+  }
+}
+
 export async function solveAnubisViaWebView(
   targetUrl: string,
   providerContext: ProviderContext,
+  forceRefresh = false,
 ): Promise<{
   cookies: string;
   userAgent: string;
@@ -318,7 +339,16 @@ export async function solveAnubisViaWebView(
   url: string;
 } | null> {
   const { kvStore, openWebView } = providerContext;
-  const initialSession = await readSession(providerContext);
+  const initialSession = await readSession(providerContext, targetUrl);
+
+  const cooldownUntil = await getSetting<number>(
+    providerContext,
+    KV_WAF_COOLDOWN_KEY,
+    0,
+  );
+  if (cooldownUntil > Date.now()) {
+    return null;
+  }
 
   if (kvStore) {
     const lockTs = await getSetting<number>(providerContext, KV_WAF_LOCK_KEY, 0);
@@ -327,7 +357,7 @@ export async function solveAnubisViaWebView(
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 350));
         const activeLock = await getSetting<number>(providerContext, KV_WAF_LOCK_KEY, 0);
-        const latest = await readSession(providerContext);
+        const latest = await readSession(providerContext, targetUrl);
         if ((latest.cookie && latest.cookie !== initialSession.cookie) || !activeLock) {
           return {
             cookies: latest.cookie,
@@ -348,32 +378,40 @@ export async function solveAnubisViaWebView(
     pendingWafPromise = (async () => {
       if (kvStore) await kvStore.set(KV_WAF_LOCK_KEY, Date.now()).catch(() => {});
       try {
+        // Omit injectedJavaScript so PluginWebViewSolver lets Anubis auto-solve hidden (~1-2s)
+        // before falling back to the visible dialog after SHOW_AFTER_MS (2.5s).
         const res = await openWebView(targetUrl, {
           title: "AnimeAlpha Verification",
           description:
-            "Complete the quick browser security check once to browse & play AnimeAlpha",
+            "Completing browser verification automatically...",
           waitForCookie: ANUBIS_COOKIE_NAME,
-          injectedJavaScript: ANUBIS_WAIT_SCRIPT,
-          timeoutMs: 120000,
+          ...(forceRefresh ? { force: true } : {}),
+          timeoutMs: 45000,
         });
-        const solvedCookie = mergeCookieStrings(
-          initialSession.cookie,
-          extractCookieHeader(
-            res as {
-              cookies?: string;
-              cookie?: string;
-              cookieMap?: Record<string, string>;
-            },
-          ),
+        const rawCookie = extractCookieHeader(
+          res as {
+            cookies?: string;
+            cookie?: string;
+            cookieMap?: Record<string, string>;
+          },
         );
+        const solvedCookie = mergeCookieStrings(initialSession.cookie, rawCookie);
         const solvedUa = String(res.userAgent || "").trim() || initialSession.ua;
+        const solvedHtml = String(res.data || "");
+        const hasAuthCookie = solvedCookie.includes(ANUBIS_COOKIE_NAME);
+        if (!hasAuthCookie && (!solvedHtml || isChallengeResponse(solvedHtml, 200))) {
+          await setWafCooldown(providerContext, Date.now() + WAF_COOLDOWN_MS);
+        }
         await saveSession(providerContext, solvedCookie, solvedUa);
         return {
           cookies: solvedCookie,
           userAgent: solvedUa,
-          html: String(res.data || ""),
+          html: solvedHtml,
           url: String(res.url || targetUrl),
         };
+      } catch (err) {
+        await setWafCooldown(providerContext, Date.now() + WAF_COOLDOWN_MS);
+        throw err;
       } finally {
         if (kvStore) await kvStore.set(KV_WAF_LOCK_KEY, 0).catch(() => {});
       }
@@ -418,7 +456,7 @@ export async function alphaFetchHtml(
   const allowWebView = options?.allowWebView !== false;
   const timeoutMs = options?.timeoutMs ?? 12000;
 
-  let session = await readSession(providerContext);
+  let session = await readSession(providerContext, targetUrl);
   let activeUa = session.ua || commonHeaders["User-Agent"] || "";
 
   const doGet = async (cookie?: string, ua?: string) => {
@@ -469,6 +507,7 @@ export async function alphaFetchHtml(
 
   let attempt = await doGet(session.cookie, activeUa);
   if (attempt.html && !isChallengeResponse(attempt.html, attempt.status)) {
+    await setWafCooldown(providerContext, 0);
     return {
       html: attempt.html,
       url: targetUrl,
@@ -479,7 +518,12 @@ export async function alphaFetchHtml(
   }
 
   if (allowWebView && isChallengeResponse(attempt.html, attempt.status)) {
-    const solved = await solveAnubisViaWebView(targetUrl, providerContext);
+    const hadStaleCookie = session.cookie.includes(ANUBIS_COOKIE_NAME);
+    const solved = await solveAnubisViaWebView(
+      targetUrl,
+      providerContext,
+      hadStaleCookie,
+    );
     if (solved) {
       const mergedCookie = mergeCookieStrings(attempt.cookie, solved.cookies);
       activeUa = solved.userAgent || activeUa;
@@ -492,6 +536,7 @@ export async function alphaFetchHtml(
         !isChallengeResponse(solved.html, 200) &&
         solvedNormPath === targetNormPath
       ) {
+        await setWafCooldown(providerContext, 0);
         return {
           html: solved.html,
           url: targetUrl,
@@ -503,6 +548,7 @@ export async function alphaFetchHtml(
 
       attempt = await doGet(mergedCookie, activeUa);
       if (attempt.html && !isChallengeResponse(attempt.html, attempt.status)) {
+        await setWafCooldown(providerContext, 0);
         return {
           html: attempt.html,
           url: targetUrl,
@@ -511,6 +557,9 @@ export async function alphaFetchHtml(
           ua: activeUa,
         };
       }
+      // If OkHttp still receives an Anubis challenge immediately after WebView, apply cooldown
+      // so touching other items does not trap the user in an openWebView loop.
+      await setWafCooldown(providerContext, Date.now() + WAF_COOLDOWN_MS);
     }
   }
 
@@ -531,7 +580,7 @@ export async function alphaFetchPublicText(
   const { axios, commonHeaders } = providerContext;
   const baseUrl = await getBaseUrl(providerContext);
   const targetUrl = normalizeUrl(pathOrUrl, baseUrl);
-  const session = await readSession(providerContext);
+  const session = await readSession(providerContext, targetUrl);
   const ua =
     session.ua ||
     commonHeaders["User-Agent"] ||
@@ -568,7 +617,7 @@ export async function alphaFetchToken(
 ): Promise<string> {
   const { axios, commonHeaders } = providerContext;
   const baseUrl = await getBaseUrl(providerContext);
-  const session = await readSession(providerContext);
+  const session = await readSession(providerContext, baseUrl);
   const ua = session.ua || commonHeaders["User-Agent"] || "Mozilla/5.0";
   try {
     const res = await axios.get<{ token?: string }>(`${baseUrl}/get_token`, {
@@ -616,12 +665,12 @@ export async function alphaPostDownloadLinks(
   const { axios, commonHeaders } = providerContext;
   const baseUrl = await getBaseUrl(providerContext);
   const targetUrl = normalizeUrl(linksPathOrUrl, baseUrl);
-  const session = await readSession(providerContext);
+  const session = await readSession(providerContext, targetUrl);
   const ua = session.ua || commonHeaders["User-Agent"] || "Mozilla/5.0";
 
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const latest = await readSession(providerContext);
+      const latest = await readSession(providerContext, targetUrl);
       const cookieStr = latest.cookie || session.cookie;
       const res = await axios.post<AlphaDownloadLinksResp>(
         targetUrl,
@@ -699,7 +748,7 @@ export async function resolveAlphaRedirect(
   const { axios, commonHeaders } = providerContext;
   const baseUrl = await getBaseUrl(providerContext);
   const fullUrl = normalizeUrl(relOrAbs, baseUrl);
-  const session = await readSession(providerContext);
+  const session = await readSession(providerContext, fullUrl);
   const ua = session.ua || commonHeaders["User-Agent"] || "Mozilla/5.0";
   if (!fullUrl) return { url: "", ua };
 
@@ -765,9 +814,10 @@ export async function resolveAlphaRedirect(
     return { url: "", ua, bouncedWithNewCookie: true };
   }
   if (!res.url && res.needsWebView) {
-    const solved = await solveAnubisViaWebView(refererUrl || fullUrl, providerContext);
+    const hadCookie = session.cookie.includes(ANUBIS_COOKIE_NAME);
+    const solved = await solveAnubisViaWebView(refererUrl || fullUrl, providerContext, hadCookie);
     if (solved) {
-      const latest = await readSession(providerContext);
+      const latest = await readSession(providerContext, fullUrl);
       res = await tryResolve(latest.cookie || solved.cookies);
       return { url: res.url, ua: solved.userAgent || ua };
     }
