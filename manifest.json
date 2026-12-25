@@ -48,5 +48,15 @@
     "description": "Japanese (Sub) & English (Dub) anime across reanime.cz/.to/.wtf/.bz mirrors with multi-server direct HLS, Pahe MP4 downloads, ASS/VTT subtitles and Flix+AniSkip chapters (No Hindi audio)",
     "hasSettings": true,
     "disabled": false
+  },
+  {
+    "display_name": "AnimeAlpha",
+    "value": "animealpha",
+    "version": "1.0.0",
+    "icon": "https://raw.githubusercontent.com/karrt1k/Viaura-media-provider/main/assets/animealpha-icon.png",
+    "type": "global",
+    "description": "Japanese (Sub) & Dual Audio (Japanese + English) low-size 10-bit AV1 MKV anime with 1080p/720p/480p/360p direct CDN streaming, downloads, embedded ASS/UTF-8 subtitles & AniSkip chapters (No Hindi audio)",
+    "hasSettings": true,
+    "disabled": false
   }
 ]
