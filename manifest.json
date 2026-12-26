@@ -58,5 +58,25 @@
     "description": "Japanese (Sub) & Dual Audio (Japanese + English) low-size 10-bit AV1 MKV anime with 1080p/720p/480p/360p direct CDN streaming, downloads, embedded ASS/UTF-8 subtitles & AniSkip chapters (No Hindi audio)",
     "hasSettings": true,
     "disabled": false
+  },
+  {
+    "display_name": "MoviesMod",
+    "value": "moviesmod",
+    "version": "1.0.0",
+    "icon": "https://moviesmod.ceo/wp-content/uploads/2024/06/favicon-3-200x200.png",
+    "type": "India",
+    "description": "Hindi, English & Multi-Audio Bollywood/Hollywood/Anime movies & series with direct R2 Cloud, Workers & DriveSeed MKV/MP4 streaming and downloads",
+    "hasSettings": true,
+    "disabled": false
+  },
+  {
+    "display_name": "VegaMovies",
+    "value": "vegamovies",
+    "version": "1.0.0",
+    "icon": "https://new3.vegamovies9.sbs/wp-content/uploads/2024/05/vegamovies-fav.png",
+    "type": "India",
+    "description": "Hindi Dubbed, Dual Audio, Bollywood, South Hindi & 4K movies, web series & anime with XCloud R2 20Gbps, GoFile & GDFlix streaming and downloads",
+    "hasSettings": true,
+    "disabled": false
   }
 ]
