@@ -78,5 +78,15 @@
     "description": "Hindi Dubbed, Dual Audio, Bollywood, South Hindi & 4K movies, web series & anime with XCloud R2 20Gbps, GoFile & GDFlix streaming and downloads",
     "hasSettings": true,
     "disabled": false
+  },
+  {
+    "display_name": "MangaDex",
+    "value": "mangadex",
+    "version": "1.0.0",
+    "icon": "https://mangadex.org/pwa/icons/icon-180.png",
+    "type": "global",
+    "description": "Manga, Manhwa & Manhua reader powered by MangaDex API with multi-language chapters (EN, HI, JA, ES, etc.), Data Saver toggle, scanlation groups & direct high-res pages",
+    "hasSettings": true,
+    "disabled": false
   }
 ]
