@@ -2,6 +2,7 @@ import { ProviderContext, Stream } from "../types";
 import {
   MANGADEX_SITE_ORIGIN,
   MANGADEX_UA,
+  MANGA_IMAGE_ACCEPT,
   MdAtHomeResponse,
   decodeRef,
   getSetting,
@@ -26,10 +27,11 @@ export const getStream = async function ({
     throw new Error("Invalid MangaDex chapter reference");
   }
 
+  // Default to Data Saver (~10x less bandwidth, crisp WebP/JPEG on mobile screens).
   const preferredQuality = await getSetting<string>(
     providerContext,
     "imageQuality",
-    "data",
+    "data-saver",
   );
 
   const atHome = await mdGetJson<MdAtHomeResponse>(
@@ -47,14 +49,14 @@ export const getStream = async function ({
     ? atHome.chapter!.dataSaver!
     : [];
 
-  const useSaver = preferredQuality === "data-saver" && saverPages.length > 0;
-  const mode = useSaver
-    ? "data-saver"
-    : fullPages.length > 0
+  const wantOriginal = preferredQuality === "data";
+  const mode = wantOriginal
+    ? fullPages.length > 0
       ? "data"
-      : saverPages.length > 0
-        ? "data-saver"
-        : "data";
+      : "data-saver"
+    : saverPages.length > 0
+      ? "data-saver"
+      : "data";
   const files = mode === "data-saver" ? saverPages : fullPages;
 
   if (!baseUrl || !hash || files.length === 0) {
@@ -65,6 +67,7 @@ export const getStream = async function ({
   const headers = {
     "User-Agent": MANGADEX_UA,
     Referer: `${MANGADEX_SITE_ORIGIN}/`,
+    Accept: MANGA_IMAGE_ACCEPT,
   };
 
   return files.map((fileName, idx) => ({

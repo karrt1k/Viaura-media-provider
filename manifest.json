@@ -82,10 +82,10 @@
   {
     "display_name": "MangaDex",
     "value": "mangadex",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "icon": "https://mangadex.org/pwa/icons/icon-180.png",
     "type": "global",
-    "description": "Manga, Manhwa & Manhua reader powered by MangaDex API with multi-language chapters (EN, HI, JA, ES, etc.), Data Saver toggle, scanlation groups & direct high-res pages",
+    "description": "Manga, Manhwa & Manhua reader with merged Colored vs Black & White editions, side-by-side multi-language chapter pickers (EN, HI, JA, KO, ZH, ES, etc.), Data Saver default (~10x less data) & scanlation dedupe",
     "hasSettings": true,
     "disabled": false
   }

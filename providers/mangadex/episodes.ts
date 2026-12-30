@@ -36,19 +36,10 @@ function buildChapterLabel(ch: MdChapter, includeLang: boolean): string {
     label += `: ${chTitle}`;
   }
 
-  const metaBits: string[] = [];
   if (includeLang && attrs.translatedLanguage) {
-    metaBits.push(attrs.translatedLanguage.toUpperCase());
+    label += ` [${attrs.translatedLanguage.toUpperCase()}]`;
   }
-  if (attrs.pages && attrs.pages > 0) {
-    metaBits.push(`${attrs.pages}p`);
-  }
-  const group = getScanlationGroup(ch);
-  if (group) {
-    metaBits.push(group);
-  }
-
-  return metaBits.length > 0 ? `${label} • ${metaBits.join(" | ")}` : label;
+  return label;
 }
 
 function dedupeByChapterNumber(chapters: MdChapter[]): MdChapter[] {
@@ -59,8 +50,9 @@ function dedupeByChapterNumber(chapters: MdChapter[]): MdChapter[] {
     const attrs = ch.attributes || {};
     const num = attrs.chapter?.trim();
     const lang = (attrs.translatedLanguage || "").toLowerCase();
-    // Keep unnumbered oneshots / specials distinct by chapter id
-    const key = num ? `${lang}:${attrs.volume?.trim() || ""}:${num}` : `id:${ch.id}`;
+    const key = num
+      ? `${lang}:${attrs.volume?.trim() || ""}:${num}`
+      : `id:${ch.id}`;
 
     const existing = best.get(key);
     if (!existing) {
@@ -94,7 +86,8 @@ export const getEpisodes = async function ({
   const lang =
     ref.k === "l" ? ref.lang : await getPreferredLanguage(providerContext);
   const offset = ref.k === "l" ? Math.max(0, ref.offset || 0) : 0;
-  const limit = ref.k === "l" ? Math.min(500, Math.max(1, ref.limit || 500)) : 500;
+  const limit =
+    ref.k === "l" ? Math.min(500, Math.max(1, ref.limit || 500)) : 500;
   const order =
     ref.k === "l"
       ? ref.order
@@ -141,21 +134,19 @@ export const getEpisodes = async function ({
   return finalChapters.map((ch) => {
     const title = buildChapterLabel(ch, includeLang);
     const group = getScanlationGroup(ch);
-    const descBits: string[] = [];
-    if (ch.attributes?.translatedLanguage) {
-      descBits.push(ch.attributes.translatedLanguage.toUpperCase());
-    }
+    const metaBits: string[] = [];
     if (ch.attributes?.pages) {
-      descBits.push(`${ch.attributes.pages} pages`);
-    }
-    if (group) {
-      descBits.push(group);
+      metaBits.push(`${ch.attributes.pages}p`);
     }
     if (ch.attributes?.publishAt) {
-      descBits.push(ch.attributes.publishAt.slice(0, 10));
+      metaBits.push(ch.attributes.publishAt.slice(0, 10));
     }
+    if (group) {
+      metaBits.push(group);
+    }
+    const metaLine = metaBits.length > 0 ? metaBits.join(" • ") : undefined;
 
-    return {
+    const ep: EpisodeLink & { meta?: string } = {
       title,
       link: encodeRef({
         k: "c",
@@ -163,7 +154,9 @@ export const getEpisodes = async function ({
         t: title,
         p: ch.attributes?.pages,
       }),
-      description: descBits.length > 0 ? descBits.join(" • ") : undefined,
+      description: metaLine,
+      meta: metaLine,
     };
+    return ep;
   });
 };

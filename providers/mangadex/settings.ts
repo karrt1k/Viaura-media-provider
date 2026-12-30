@@ -10,13 +10,15 @@ export const getSettingsSchema = async function ({
     {
       key: "preferredLanguage",
       type: "select",
-      label: "Chapter Language",
+      label: "Preferred Chapter Language",
       description:
-        "Preferred translation language for catalogs and chapter lists (falls back to any available language if empty)",
+        "Show this language first in chapter pickers (all available languages remain selectable)",
       options: [
         { label: "English (EN)", value: "en" },
         { label: "Hindi (HI)", value: "hi" },
         { label: "Japanese (JA)", value: "ja" },
+        { label: "Korean (KO)", value: "ko" },
+        { label: "Chinese (ZH)", value: "zh" },
         { label: "Spanish (ES)", value: "es" },
         { label: "Portuguese BR (PT-BR)", value: "pt-br" },
         { label: "French (FR)", value: "fr" },
@@ -26,16 +28,36 @@ export const getSettingsSchema = async function ({
       defaultValue: "en",
     },
     {
+      key: "mergeEditions",
+      type: "toggle",
+      label: "Merge Colored & Black/White Editions",
+      description:
+        "Combine Colored and Black & White versions of the same title under one page",
+      defaultValue: true,
+    },
+    {
+      key: "preferredEdition",
+      type: "select",
+      label: "Default Edition",
+      description: "Choose which edition opens first when multiple exist",
+      options: [
+        { label: "Auto (Black & White first)", value: "auto" },
+        { label: "Colored First", value: "colored" },
+        { label: "Black & White First", value: "bw" },
+      ],
+      defaultValue: "auto",
+    },
+    {
       key: "imageQuality",
       type: "select",
       label: "Page Image Quality",
       description:
-        "Original gives crisp full-resolution pages; Data Saver loads faster and uses less data",
+        "Data Saver uses ~10x less mobile data with crisp quality; Original loads full raw PNG/JPG",
       options: [
-        { label: "Original (High Resolution)", value: "data" },
-        { label: "Data Saver (Faster / Smaller)", value: "data-saver" },
+        { label: "Data Saver (Recommended • Low Data)", value: "data-saver" },
+        { label: "Original (Full Raw • High Data)", value: "data" },
       ],
-      defaultValue: "data",
+      defaultValue: "data-saver",
     },
     {
       key: "contentFilter",

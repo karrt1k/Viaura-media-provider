@@ -4,12 +4,15 @@ export const DEFAULT_API_BASE = "https://api.mangadex.org";
 export const MANGADEX_SITE_ORIGIN = "https://mangadex.org";
 export const MANGADEX_UPLOADS_ORIGIN = "https://uploads.mangadex.org";
 export const MANGADEX_UA = "Viaura/1.0";
+export const MANGA_IMAGE_ACCEPT =
+  "image/avif,image/webp,image/apng,image/*,*/*;q=0.8";
 
 export type LangMap = Record<string, string | undefined>;
 
 export interface MdRelationship {
   id: string;
   type: string;
+  related?: string;
   attributes?: {
     fileName?: string;
     name?: string;
@@ -121,6 +124,7 @@ export interface MdChapterListRef {
   limit: number;
   order: "asc" | "desc";
   t?: string;
+  ed?: string;
 }
 
 export interface MdChapterRef {
@@ -134,6 +138,48 @@ export type MdRef = MdMangaRef | MdChapterListRef | MdChapterRef;
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const LANGUAGE_LABELS: Record<string, string> = {
+  en: "English",
+  hi: "Hindi",
+  ja: "Japanese",
+  ko: "Korean",
+  zh: "Chinese",
+  "zh-hk": "Chinese (Trad)",
+  es: "Spanish",
+  "es-la": "Spanish (LA)",
+  "pt-br": "Portuguese (BR)",
+  pt: "Portuguese",
+  fr: "French",
+  id: "Indonesian",
+  de: "German",
+  it: "Italian",
+  ru: "Russian",
+  ar: "Arabic",
+  tr: "Turkish",
+  vi: "Vietnamese",
+  th: "Thai",
+  pl: "Polish",
+  uk: "Ukrainian",
+  ca: "Catalan",
+  el: "Greek",
+  all: "All Languages",
+};
+
+const LANGUAGE_PRIORITY = [
+  "en",
+  "hi",
+  "ja",
+  "ko",
+  "zh",
+  "zh-hk",
+  "es",
+  "es-la",
+  "pt-br",
+  "pt",
+  "fr",
+  "id",
+];
 
 export function isUuid(val: string | undefined | null): val is string {
   return typeof val === "string" && UUID_RE.test(val.trim());
@@ -274,7 +320,7 @@ export async function mdGetJson<T>(
       const status = (err as { response?: { status?: number } })?.response
         ?.status;
       if (attempt === 0 && (status === 429 || (status && status >= 500))) {
-        await sleep(800);
+        await sleep(900);
         continue;
       }
       throw err;
@@ -312,6 +358,159 @@ export function pickMangaTitle(attrs: MdMangaAttributes | undefined): string {
     pickLocalizedText(attrs.title, ["ja-ro", "ko-ro", "zh-ro", "en"]) ||
     "Untitled"
   );
+}
+
+export function extractBaseMangaTitle(rawTitle: string): string {
+  return (rawTitle || "")
+    .replace(
+      /\s*[\[(]\s*(?:official\s+)?(?:digital\s+)?(?:full[\s-]?)?colou?red(?:\s+(?:comics?|edition|ver\.?|version))?\s*[\])]/gi,
+      "",
+    )
+    .replace(
+      /\s*[\[(]\s*(?:black\s*(?:&|and)\s*white|b\s*&\s*w|monochrome|bw|standard|original|official)\s*[\])]/gi,
+      "",
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function normalizeTitleKey(title: string): string {
+  return (title || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+export function detectMangaEdition(
+  rawTitle: string,
+  tags?: MdTag[],
+  relatedHint?: string,
+): string {
+  const tagNames = (tags || [])
+    .map((t) => pickLocalizedText(t.attributes?.name, ["en"]))
+    .join(" ");
+  const haystack = `${rawTitle} ${tagNames}`;
+  if (/\bfan[\s-]?colou?red\b/i.test(haystack)) return "Fan Colored";
+  if (/\bofficial[\s-]?colou?red\b|\bdigital\s+colou?red\b/i.test(haystack)) {
+    return "Official Colored";
+  }
+  if (
+    relatedHint === "colored" ||
+    /\bfull[\s-]?colou?r(?:ed)?\b|\bcolou?red\b/i.test(haystack)
+  ) {
+    return "Colored";
+  }
+  if (/\bwebtoon\b|\blong\s*strip\b/i.test(haystack)) return "Webtoon";
+  return "Black & White";
+}
+
+export function sortLanguageCodes(
+  entries: Array<{ code: string; count: number }>,
+  preferredLanguage = "en",
+): Array<{ code: string; count: number }> {
+  const pref = (preferredLanguage || "").trim().toLowerCase();
+  return [...entries].sort((a, b) => {
+    const ca = a.code.toLowerCase();
+    const cb = b.code.toLowerCase();
+    if (pref && pref !== "all") {
+      if (ca === pref && cb !== pref) return -1;
+      if (cb === pref && ca !== pref) return 1;
+    }
+    const ia = LANGUAGE_PRIORITY.indexOf(ca);
+    const ib = LANGUAGE_PRIORITY.indexOf(cb);
+    if (ia >= 0 && ib >= 0 && ia !== ib) return ia - ib;
+    if (ia >= 0) return -1;
+    if (ib >= 0) return 1;
+    return b.count - a.count;
+  });
+}
+
+export function prioritizeCandidateLanguages(
+  available: string[] | undefined,
+  preferredLanguage: string,
+  maxCount = 8,
+): string[] {
+  const unique = new Set<string>();
+  for (const raw of available || []) {
+    const c = (raw || "").trim().toLowerCase();
+    if (c) unique.add(c);
+  }
+  const ordered = sortLanguageCodes(
+    Array.from(unique).map((code) => ({ code, count: 0 })),
+    preferredLanguage,
+  ).map((x) => x.code);
+  return ordered.slice(0, maxCount);
+}
+
+/**
+ * Fetches exact readable (non-external, non-empty) chapter count for one language using limit=0 (~150 bytes).
+ */
+export async function getReadableChapterCount(
+  mangaId: string,
+  lang: string,
+  providerContext: ProviderContext,
+): Promise<number> {
+  const pairs: Array<[string, string | number]> = [
+    ["limit", 0],
+    ["includeExternalUrl", 0],
+    ["includeEmptyPages", 0],
+  ];
+  if (lang !== "all") {
+    pairs.push(["translatedLanguage[]", lang]);
+  }
+  const res = await mdGetJson<MdCollectionResponse<MdChapter>>(
+    `/manga/${mangaId}/feed?${buildQuery(pairs)}`,
+    providerContext,
+  );
+  return Number(res?.total || 0);
+}
+
+export async function collectReadableLanguageCounts(
+  manga: MdManga,
+  preferredLanguage: string,
+  providerContext: ProviderContext,
+  maxLangs = 8,
+): Promise<Array<{ code: string; count: number }>> {
+  const candidates = prioritizeCandidateLanguages(
+    manga.attributes?.availableTranslatedLanguages,
+    preferredLanguage,
+    maxLangs,
+  );
+  if (candidates.length === 0) return [];
+
+  const found: Array<{ code: string; count: number }> = [];
+  const batchSize = 4;
+  for (let i = 0; i < candidates.length; i += batchSize) {
+    const batch = candidates.slice(i, i + batchSize);
+    const settled = await Promise.allSettled(
+      batch.map(async (code) => ({
+        code,
+        count: await getReadableChapterCount(manga.id, code, providerContext),
+      })),
+    );
+    for (const r of settled) {
+      if (r.status === "fulfilled" && r.value.count > 0) {
+        found.push(r.value);
+      }
+    }
+  }
+
+  if (found.length === 0) {
+    try {
+      const totalAll = await getReadableChapterCount(
+        manga.id,
+        "all",
+        providerContext,
+      );
+      if (totalAll > 0) {
+        found.push({ code: "all", count: totalAll });
+      }
+    } catch {
+      // Leave empty cleanly
+    }
+  }
+
+  return sortLanguageCodes(found, preferredLanguage);
 }
 
 export function cleanDescription(raw: string): string {
@@ -362,31 +561,5 @@ export function formatStatusLabel(status: string | null | undefined): string {
 
 export function formatLanguageLabel(code: string | undefined | null): string {
   const c = (code || "").toLowerCase();
-  switch (c) {
-    case "en":
-      return "English";
-    case "hi":
-      return "Hindi";
-    case "ja":
-      return "Japanese";
-    case "ko":
-      return "Korean";
-    case "zh":
-    case "zh-hk":
-      return "Chinese";
-    case "es":
-    case "es-la":
-      return "Spanish";
-    case "pt-br":
-    case "pt":
-      return "Portuguese";
-    case "fr":
-      return "French";
-    case "id":
-      return "Indonesian";
-    case "all":
-      return "All Languages";
-    default:
-      return c ? c.toUpperCase() : "Unknown";
-  }
+  return LANGUAGE_LABELS[c] || (c ? c.toUpperCase() : "Unknown");
 }
