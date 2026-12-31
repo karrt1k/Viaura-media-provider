@@ -1,0 +1,32 @@
+export const catalog = [
+  { title: "Latest Updates", filter: "/" },
+  { title: "Most Popular", filter: "/search?sort=-views" },
+  { title: "Recently Updated", filter: "/search?sort=-updated_at" },
+  { title: "Newly Added", filter: "/search?sort=-created_at" },
+  { title: "Ongoing", filter: "/search?status=ongoing" },
+  { title: "Completed", filter: "/search?status=completed" },
+];
+
+export const genres = [
+  { title: "Action", filter: "/search?genre=action" },
+  { title: "Adventure", filter: "/search?genre=Adventure" },
+  { title: "Comedy", filter: "/search?genre=comedy" },
+  { title: "Drama", filter: "/search?genre=drama" },
+  { title: "Fantasy", filter: "/search?genre=fantasy" },
+  { title: "Horror", filter: "/search?genre=horror" },
+  { title: "Isekai", filter: "/search?genre=isekai" },
+  { title: "Martial Arts", filter: "/search?genre=martial-arts" },
+  { title: "Mystery", filter: "/search?genre=mystery" },
+  { title: "Psychological", filter: "/search?genre=psychological" },
+  { title: "Romance", filter: "/search?genre=romance" },
+  { title: "Sci-Fi", filter: "/search?genre=sci-fi" },
+  { title: "Slice of Life", filter: "/search?genre=slice-of-life" },
+  { title: "Sports", filter: "/search?genre=sports" },
+  { title: "Supernatural", filter: "/search?genre=supernatural" },
+  { title: "Historical", filter: "/search?genre=historical" },
+  { title: "Mecha", filter: "/search?genre=mecha" },
+  { title: "Harem", filter: "/search?genre=Harem" },
+  { title: "Shounen", filter: "/search?genre=Shounen" },
+  { title: "Seinen", filter: "/search?genre=seinen" },
+  { title: "Shoujo", filter: "/search?genre=shoujo" },
+];
