@@ -100,12 +100,12 @@
     "disabled": false
   },
   {
-    "display_name": "MangaRaw4u",
-    "value": "mangaraw4u",
+    "display_name": "SenManga RAW",
+    "value": "rawsenmanga",
     "version": "1.0.0",
-    "icon": "https://raw.githubusercontent.com/karrt1k/Viaura-media-provider/main/assets/mangaraw4u-icon.png",
+    "icon": "https://raw.githubusercontent.com/karrt1k/Viaura-media-provider/main/assets/rawsenmanga-icon.png",
     "type": "JP",
-    "description": "Japanese RAW manga reader with English & Romaji -> Japanese auto search (e.g. Demon Slayer -> 鬼滅の刃, Solo Leveling -> 俺だけレベルアップな件), lazy-loaded HD pages & fast thumbnails",
+    "description": "10,100+ Japanese RAW manga via clean JSON API (raw.senmanga.com) — English/Romaji/Hindi/Japanese search, fast verified CDN covers, rich metadata & reliable HD chapter pages",
     "hasSettings": true,
     "disabled": false
   }

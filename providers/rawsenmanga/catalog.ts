@@ -1,0 +1,33 @@
+export const catalog = [
+  { title: "Recent Updates", filter: "home:series" },
+  { title: "Popular", filter: "home:popular" },
+  { title: "New Series", filter: "home:newSeries" },
+  { title: "Featured", filter: "home:carousel" },
+  { title: "All Manga (Directory)", filter: "/api/directory" },
+  { title: "Ongoing", filter: "/api/directory?status=ongoing" },
+  { title: "Completed", filter: "/api/directory?status=completed" },
+];
+
+export const genres = [
+  { title: "Action", filter: "/api/directory?genre=action" },
+  { title: "Adventure", filter: "/api/directory?genre=adventure" },
+  { title: "Comedy", filter: "/api/directory?genre=comedy" },
+  { title: "Drama", filter: "/api/directory?genre=drama" },
+  { title: "Fantasy", filter: "/api/directory?genre=fantasy" },
+  { title: "Horror", filter: "/api/directory?genre=horror" },
+  { title: "Isekai", filter: "/api/directory?genre=isekai" },
+  { title: "Martial Arts", filter: "/api/directory?genre=martial-arts" },
+  { title: "Mystery", filter: "/api/directory?genre=mystery" },
+  { title: "Psychological", filter: "/api/directory?genre=psychological" },
+  { title: "Romance", filter: "/api/directory?genre=romance" },
+  { title: "Sci-Fi", filter: "/api/directory?genre=sci-fi" },
+  { title: "Slice of Life", filter: "/api/directory?genre=slice-of-life" },
+  { title: "Sports", filter: "/api/directory?genre=sports" },
+  { title: "Supernatural", filter: "/api/directory?genre=supernatural" },
+  { title: "Historical", filter: "/api/directory?genre=historical" },
+  { title: "Mecha", filter: "/api/directory?genre=mecha" },
+  { title: "Harem", filter: "/api/directory?genre=harem" },
+  { title: "Shounen", filter: "/api/directory?genre=shounen" },
+  { title: "Seinen", filter: "/api/directory?genre=seinen" },
+  { title: "Shoujo", filter: "/api/directory?genre=shoujo" },
+];

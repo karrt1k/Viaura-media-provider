@@ -10,9 +10,9 @@ export const getSettingsSchema = async function ({
     {
       key: "enableEnglishResolver",
       type: "toggle",
-      label: "Search Original Japanese from English",
+      label: "Smart English / Japanese Title Fallback",
       description:
-        "Automatically translate English or Romaji queries (e.g. Demon Slayer, Solo Leveling) to find original Japanese raw manga",
+        "If search finds 0 results, automatically look up alternate Romaji/Japanese titles via MangaDex",
       defaultValue: true,
     },
     {
@@ -45,8 +45,8 @@ export const getSettingsSchema = async function ({
       key: "baseUrlOverride",
       type: "text",
       label: "Custom Mirror Domain",
-      description: "Leave empty to use https://mangaraw4u.com",
-      placeholder: "https://mangaraw4u.com",
+      description: "Leave empty to use https://raw.senmanga.com",
+      placeholder: "https://raw.senmanga.com",
       defaultValue: "",
     },
   ];
