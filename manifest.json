@@ -108,5 +108,35 @@
     "description": "10,100+ Japanese RAW manga via clean JSON API (raw.senmanga.com) — English/Romaji/Hindi/Japanese search, fast verified CDN covers, rich metadata & reliable HD chapter pages",
     "hasSettings": true,
     "disabled": false
+  },
+  {
+    "display_name": "AnimeSalt",
+    "value": "animesalt",
+    "version": "1.0.0",
+    "icon": "https://animesalt.pw/wp-content/uploads/cropped-AnimeSalticon-192x192.png",
+    "type": "India",
+    "description": "Hindi, Tamil, Telugu, Malayalam, English & Japanese multi-audio anime & cartoons with direct HLS master playlists",
+    "hasSettings": true,
+    "disabled": false
+  },
+  {
+    "display_name": "BollyFlix",
+    "value": "bollyflix",
+    "version": "1.0.0",
+    "icon": "https://bflixcdn.xyz/wp-content/uploads/2023/05/Bollyflix-movies.png",
+    "type": "India",
+    "description": "Bollywood, Hollywood, South Hindi Dubbed, Dual Audio movies & web series with GoFile & GDFlix Workers direct MKV/MP4 streaming",
+    "hasSettings": true,
+    "disabled": false
+  },
+  {
+    "display_name": "MovieRulz",
+    "value": "movierulz",
+    "version": "1.0.0",
+    "icon": "https://www.5movierulz.equipment/favicon-192x192.png",
+    "type": "India",
+    "description": "Telugu, Tamil, Hindi, Malayalam, Kannada & Hollywood movies with direct vcdnlare/vcdnx HLS streaming",
+    "hasSettings": true,
+    "disabled": false
   }
 ]

@@ -1,0 +1,32 @@
+export const catalog = [
+  { title: "Latest Releases", filter: "/" },
+  { title: "Anime Series", filter: "/series/" },
+  { title: "Anime Movies", filter: "/movies/" },
+  { title: "Hindi Audio", filter: "/category/language/hindi/" },
+  { title: "Tamil Audio", filter: "/category/language/tamil/" },
+  { title: "Telugu Audio", filter: "/category/language/telugu/" },
+  { title: "Malayalam Audio", filter: "/category/language/malayalam/" },
+  { title: "English Audio", filter: "/category/language/english/" },
+  { title: "Japanese Audio", filter: "/category/language/japanese/" },
+  { title: "Crunchyroll", filter: "/category/network/crunchyroll/" },
+  { title: "Cartoon Network", filter: "/category/network/cartoon-network/" },
+  { title: "Disney", filter: "/category/network/disney/" },
+  { title: "Netflix", filter: "/category/network/netflix/" },
+];
+
+export const genres = [
+  { title: "Action", filter: "/category/genre/action/" },
+  { title: "Adventure", filter: "/category/genre/adventure/" },
+  { title: "Animation", filter: "/category/genre/animation/" },
+  { title: "Comedy", filter: "/category/genre/comedy/" },
+  { title: "Drama", filter: "/category/genre/drama/" },
+  { title: "Family", filter: "/category/genre/family/" },
+  { title: "Fantasy", filter: "/category/genre/fantasy/" },
+  { title: "Horror", filter: "/category/genre/horror/" },
+  { title: "Kids", filter: "/category/genre/kids/" },
+  { title: "Mystery", filter: "/category/genre/mystery/" },
+  { title: "Romance", filter: "/category/genre/romance/" },
+  { title: "Sci-Fi", filter: "/category/genre/sci-fi/" },
+  { title: "Shounen", filter: "/category/genre/shounen/" },
+  { title: "Supernatural", filter: "/category/genre/supernatural/" },
+];
